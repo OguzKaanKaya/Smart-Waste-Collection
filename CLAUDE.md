@@ -77,8 +77,10 @@ Veritabanı:
 Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
 
 ## 7. Şu anki durum
-- Aşama 1'e **henüz başlanmadı**. Önceki sohbette örnek kod taslakları verildi ama hiçbiri çalıştırılıp onaylanmadı.
-- Sıradaki iş: Aşama 1'den başlamak.
+- **Aşama 1 tamamlandı ve test edildi:** `venv` (Python 3.13), `fastapi` + `uvicorn` kuruldu (`requirements.txt`). Dosyalar: `ayarlar.py` (`ESIK = 70`), `main.py` (`GET /` → `{"durum": "çalışıyor"}`), `db.py` / `simulator.py` / `rota.py` (boş iskelet), `.gitignore` (`venv/`, `atik.db`, `__pycache__/`). `GET /` ve `/docs` 200 döndü. Git deposu kuruldu ve commitlendi.
+- **Aşama 2 tamamlandı ve test edildi:** `ayarlar.py`'ye `DB_YOLU`, `DEPO_ENLEM`, `DEPO_BOYLAM` eklendi. `db.py`: `baglanti()` (foreign_keys açık) ve `tablolari_olustur()` (`kutu`, `olcum` tabloları + `kutu1` kaydı, tekrar çalışınca kayıt çoğalmaz). CHECK kısıtları: doluluk 0–100, gercek 0/1; `olcum.kutu_id` yabancı anahtar. `main.py` açılışta tabloları oluşturur. Depo ve `kutu1` koordinatları **geçici**, Oğuz haritada kontrol edecek.
+- Aşama 3 için not: `zaman` sunucunun yerel saatiyle ISO formatında yazılacak (`2026-12-03T20:15:00`).
+- Sıradaki iş: Aşama 3 (`POST /olcum`).
 
 ## 8. Benimle çalışma tercihlerim
 - Türkçe, samimi konuş. Cevaplar kısa-orta uzunlukta olsun, çok uzun olmasın (ayrıntı istersem söylerim).
@@ -86,3 +88,4 @@ Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
 - **Ben istemeden kod yazma, dosya oluşturma veya komut çalıştırma.** Önce o adımda ne yapacağımızı açıkla, onay verince uygula.
 - Adım adım ilerle: bir aşama bitip test edilmeden sonrakine geçme.
 - Kurulum sorularını (Python sürümü, işletim sistemi vb.) gereksiz yere sorma.
+- Her aşama bitip test edilince **sormadan** CLAUDE.md'deki "Şu anki durum" bölümünü güncelle ve o aşamayı commit'le.
