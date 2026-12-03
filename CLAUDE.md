@@ -1,0 +1,88 @@
+# P13 – Akıllı Kampüs Atık Toplama: Proje Özeti ve API Planı
+
+Bu dosya, Claude Code için proje bağlamıdır. Önceki sohbetin özeti; API'yi bu klasörde, buradaki plana göre adım adım yapıyoruz.
+
+## 1. Bağlam
+- Ben Oğuz, İstanbul Okan Üniversitesi Bilgisayar Mühendisliği öğrencisiyim.
+- Proje: **P13 – Smart Campus Waste Collection (Akıllı Kampüs Atık Toplama)**, Mühendislik Tasarımı dersi, 10 haftalık.
+- Ekip (9 kişi): 3 bilgisayar, 2 yazılım, 2 mekatronik, 1 otomotiv, 1 endüstri mühendisi. Çevre ve elektrik-elektronik mühendisi yok.
+- Şu an prototip (donanım) arkadaşlarda hazırlanıyor. Ben ve ekip **API'yi** yapıyoruz, sonra prototiple bağlayacağız.
+
+## 2. Afişte istenenler (Türkçe)
+
+**Amaç:** Çöp kutularının doluluk seviyesini gerçek zamanlı izleyen, toplama rotalarını optimize eden ve geri dönüşümü destekleyen bir akıllı atık toplama sistemi tasarlamak ve uygulamak.
+
+**Sistem akışı:** Doluluğu algılar (ultrasonik sensör) → veri gönderir (IoT ağı: LoRa/4G/5G) → analiz eder ve rota optimize eder (bulut/yapay zekâ) → gösterge paneli sunar (web/mobil) → toplama araçlarını yönlendirir.
+
+**Beklenen çıktılar:**
+1. Akıllı atık toplama sisteminin çalışan prototipi
+2. Çöp kutusu doluluk seviyesinin gerçek zamanlı izlenmesi
+3. Rota optimizasyonu ve toplama planlaması
+4. Operasyon ve raporlama için web/mobil gösterge paneli
+5. Atık oluşum örüntülerinin analizi
+6. Çevresel ve ekonomik etki değerlendirmesi
+7. Kullanım kılavuzu ve teknik dokümantasyon
+8. Final proje raporu ve sunumu
+
+**Temel faydalar:** Optimize rotalar, düşük maliyet, temiz kampüs, geri dönüşüm desteği, gerçek zamanlı izleme ve uyarılar, veriye dayalı planlama ve raporlama, ölçeklenebilirlik, disiplinler arası çalışma.
+
+**Örnek performans göstergeleri:**
+- Toplama rotası verimliliği ≥ %30
+- İşletme maliyetinde azalma ≥ %25
+- Taşan kutu oranı ≤ %5
+- Geri dönüşüm oranında artış ≥ %20
+- Kullanıcı memnuniyeti ≥ %85
+- Sistem çalışma süresi ≥ %99
+- Geri ödeme süresi 2–4 yıl
+
+**İlgili BM hedefleri:** 11, 12, 13, 15.
+
+**Takvim (10 hafta):** 1) Problem tanımı ve araştırma, 2) Gereksinim analizi ve konsept tasarım, 3) Detaylı tasarım ve prototipleme, 4) Test ve doğrulama, 5) Performans analizi ve iyileştirme, 6) Final raporu ve sunum.
+
+**Afişteki disiplinler:** Elektrik-Elektronik, Makine, Bilgisayar, Çevre, Endüstri. Bilgisayar mühendisliği payı: IoT ve bulut entegrasyonu, veri analitiği, web/mobil uygulama, rota optimizasyonu, UI/UX.
+
+## 3. Verilen kararlar
+- Prototipte **1 gerçek kutu**, tür: **genel atık** (afişte 4 tür var ama prototip tek).
+- Rota ve analiz için diğer kutular **sahte (sanal) veriyle simüle edilecek**. Veritabanında her kutu `gercek` / `sanal` diye işaretlenecek. Raporda sahte kutuların simülasyon olduğu belirtilecek.
+- **Uyarı eşiği: %70.** Doluluk %70 ve üstü olunca kutu "toplanmalı" durumuna geçer ve toplayıcılar uyarılır. Eşik kodda tek bir sabitte tutulacak.
+- Teknoloji: **Python, FastAPI, SQLite**. Rota için OR-Tools.
+- Rota mesafesi ilk sürümde kuş uçuşu (Haversine). Gerçek yol ağı kullanılmadığı raporda belirtilecek.
+
+## 4. Açık kararlar (ekiple konuşulacak)
+- ESP32 veriyi API'ye nasıl gönderecek: doğrudan HTTP POST mu, MQTT mi? (HTTP daha basit, MQTT afişteki IoT ağına daha uygun.)
+- "Taşma" tanımı: öneri doluluk %100. Ekip karar verecek.
+- Depo (toplama aracının çıkış noktası) konumu.
+- Sanal kutuların koordinatları (kampüs içinde yaklaşık 8–10 nokta).
+
+## 5. Teknik mimari
+ESP32 + ultrasonik sensör (HC-SR04) → Wi-Fi → (MQTT broker veya doğrudan HTTP) → Python backend → SQLite → REST API → web/mobil panel.
+
+Veritabanı:
+- `kutu`: kutu_id, ad, tür, enlem, boylam, gercek (1/0)
+- `olcum`: id, kutu_id, doluluk (0–100), zaman (sunucu kayıt anında yazar)
+
+## 6. API yol haritası (afişe göre)
+1. **Hazırlık:** proje klasörü, sanal ortam, FastAPI + uvicorn. Dosyalar: `db.py`, `main.py`, `simulator.py`, `rota.py`. Eşik sabiti (%70).
+2. **Veritabanı:** `kutu` ve `olcum` tabloları, `kutu1` (gerçek) kaydı, depo konumu ayarı.
+3. **Ölçüm alma (`POST /olcum`):** doluluk 0–100 kontrolü, kutu var mı kontrolü, zaman sunucuda yazılır.
+4. **Gerçek zamanlı izleme:** `GET /kutular` (son ölçüm, konum, durum: toplanmalı/normal), `GET /uyarilar` (%70 üstü kutular).
+5. **Sahte kutular ve simülatör:** 8–10 sanal kutu, simülatör doluluğu yavaş yavaş artırır, %100'e yaklaşınca toplandı sayıp düşürür, kutular farklı hızda dolar.
+6. **Geçmiş ve analiz:** `GET /kutular/{id}/gecmis`, saatlik ve günlük ortalama doluluk uç noktaları.
+7. **Rota (`GET /rota`):** depo + toplanmalı kutular, Haversine mesafe matrisi, önce en yakın komşu, sonra OR-Tools; çıktı: kutu sırası ve toplam mesafe. Sabit rota (tüm kutular) ile optimize rota karşılaştırması → rota verimliliği (≥ %30 hedefi).
+8. **Rapor (`GET /rapor`):** ölçüm sayısı, toplanan kutu sayısı, rota mesafeleri, taşma oranı, sistem çalışma süresi. Çevresel/ekonomik hesabı diğer mühendisler yapacak, API rakam sağlayacak.
+9. **Web/mobil hazırlığı:** CORS, ağdaki arkadaşlara erişim, `/docs` sayfasını paylaşma.
+10. **Prototiple bağlama:** HTTP veya MQTT (açık karar), o zamana kadar simülatör.
+11. **Test ve dokümantasyon:** `/docs` ile test, sınır senaryoları (hatalı doluluk, olmayan kutu, tam %70, ölçüm gelmeyen kutu), README, mimari şema.
+
+Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
+
+## 7. Şu anki durum
+- Aşama 1'e **henüz başlanmadı**. Önceki sohbette örnek kod taslakları verildi ama hiçbiri çalıştırılıp onaylanmadı.
+- Sıradaki iş: Aşama 1'den başlamak.
+
+## 8. Benimle çalışma tercihlerim
+- Türkçe, samimi konuş. Cevaplar kısa-orta uzunlukta olsun, çok uzun olmasın (ayrıntı istersem söylerim).
+- Haritayı ve planı **sadece afişteki gereksinimlere göre** çıkar, kendi yorumunu ekleme. Afişte olmayan bir şey önereceksen bunu açıkça "öneri" diye belirt.
+- **Ben istemeden kod yazma, dosya oluşturma veya komut çalıştırma.** Önce o adımda ne yapacağımızı açıkla, onay verince uygula.
+- Adım adım ilerle: bir aşama bitip test edilmeden sonrakine geçme.
+- Kurulum sorularını (Python sürümü, işletim sistemi vb.) gereksiz yere sorma.
