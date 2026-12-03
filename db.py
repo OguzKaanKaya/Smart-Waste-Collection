@@ -1,5 +1,6 @@
 import sqlite3
 from contextlib import closing
+from datetime import datetime
 
 from ayarlar import DB_YOLU
 
@@ -39,3 +40,20 @@ def tablolari_olustur():
             INSERT OR IGNORE INTO kutu (kutu_id, ad, tur, enlem, boylam, gercek)
             VALUES ('kutu1', 'Kutu 1', 'genel', 40.9475, 29.3800, 1)
         """)
+
+
+def kutu_var_mi(kutu_id):
+    with closing(baglanti()) as con:
+        satir = con.execute("SELECT 1 FROM kutu WHERE kutu_id = ?", (kutu_id,)).fetchone()
+    return satir is not None
+
+
+def olcum_ekle(kutu_id, doluluk):
+    # Zamanı sunucu yazar: yerel saat, ISO formatı, saniye hassasiyeti.
+    zaman = datetime.now().isoformat(timespec="seconds")
+    with closing(baglanti()) as con, con:
+        imlec = con.execute(
+            "INSERT INTO olcum (kutu_id, doluluk, zaman) VALUES (?, ?, ?)",
+            (kutu_id, doluluk, zaman),
+        )
+    return {"id": imlec.lastrowid, "kutu_id": kutu_id, "doluluk": doluluk, "zaman": zaman}

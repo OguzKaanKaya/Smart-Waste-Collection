@@ -79,8 +79,9 @@ Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
 ## 7. Şu anki durum
 - **Aşama 1 tamamlandı ve test edildi:** `venv` (Python 3.13), `fastapi` + `uvicorn` kuruldu (`requirements.txt`). Dosyalar: `ayarlar.py` (`ESIK = 70`), `main.py` (`GET /` → `{"durum": "çalışıyor"}`), `db.py` / `simulator.py` / `rota.py` (boş iskelet), `.gitignore` (`venv/`, `atik.db`, `__pycache__/`). `GET /` ve `/docs` 200 döndü. Git deposu kuruldu ve commitlendi.
 - **Aşama 2 tamamlandı ve test edildi:** `ayarlar.py`'ye `DB_YOLU`, `DEPO_ENLEM`, `DEPO_BOYLAM` eklendi. `db.py`: `baglanti()` (foreign_keys açık) ve `tablolari_olustur()` (`kutu`, `olcum` tabloları + `kutu1` kaydı, tekrar çalışınca kayıt çoğalmaz). CHECK kısıtları: doluluk 0–100, gercek 0/1; `olcum.kutu_id` yabancı anahtar. `main.py` açılışta tabloları oluşturur. Depo ve `kutu1` koordinatları **geçici**, Oğuz haritada kontrol edecek.
-- Aşama 3 için not: `zaman` sunucunun yerel saatiyle ISO formatında yazılacak (`2026-12-03T20:15:00`).
-- Sıradaki iş: Aşama 3 (`POST /olcum`).
+- **Aşama 3 tamamlandı ve test edildi:** `POST /olcum` (gövde: `kutu_id`, `doluluk`) → 201 ve kaydedilen ölçüm. Pydantic ile doluluk 0–100 kontrolü (aralık dışı / sayı değil / eksik alan → 422), olmayan kutu → 404 "Kutu bulunamadı". `zaman` sunucu yazar (yerel saat, ISO, saniye); gövdede gelen `zaman` yok sayılır. `db.py`'ye `kutu_var_mi()` ve `olcum_ekle()` eklendi. Test ölçümleri silindi, `olcum` tablosu boş.
+- Not: API doluluk yüzdesi alıyor; mesafe (cm) → yüzde dönüşümünü ESP32 tarafı yapacak (prototip ekibine iletilecek).
+- Sıradaki iş: Aşama 4 (`GET /kutular`, `GET /uyarilar`).
 
 ## 8. Benimle çalışma tercihlerim
 - Türkçe, samimi konuş. Cevaplar kısa-orta uzunlukta olsun, çok uzun olmasın (ayrıntı istersem söylerim).
