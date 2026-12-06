@@ -83,7 +83,7 @@ Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
 - Not: API doluluk yüzdesi alıyor; mesafe (cm) → yüzde dönüşümünü ESP32 tarafı yapacak (prototip ekibine iletilecek).
 - **Aşama 4 tamamlandı ve test edildi:** `GET /kutular` (her kutu + son ölçümün `doluluk`/`zaman` + `durum`) ve `GET /uyarilar` (sadece "toplanmalı" kutular). Son ölçüm **zamana göre** bulunur, eşitlikte `id`'ye bakılır (simülatör geçmiş tarihli veri yazabilir). Bunun için `db.py`'ye `kutulari_son_olcumle_getir()` eklendi (ROW_NUMBER, LEFT JOIN). Durum hesabı tek yerde: yeni `durum.py` → `durum_hesapla()` (≥ `ESIK` → "toplanmalı", altı → "normal", ölçüm yok → "veri yok") ve `kutulari_durumla_getir()`. `/kutular`, `/uyarilar` ve ileride rota bunu kullanacak. Testler: ölçüm yok, %50, tam %70, çoklu ölçüm, geçmiş tarihli kayıt, aynı zamanlı kayıt. Hepsi geçti.
 - Not: `zaman` ISO metni olarak sıralanıyor. Simülatör de aynı formatı (`YYYY-MM-DDTHH:MM:SS`) kullanmalı.
-- Not: `olcum` tablosunda `kutu1` için 14 deneme kaydı var (3 Aralık'tan 11, 6 Aralık 17:47–17:48'den 3 kayıt; muhtemelen `/docs` denemeleri). Testlerde korundu. Silinip silinmeyeceğine Oğuz karar verecek.
+- `kutu1`'in 14 deneme ölçümü Oğuz'un isteğiyle silindi. `kutu1` şu an "veri yok" durumunda.
 - **Aşama 5 tamamlandı ve test edildi.** Verilen kararlar:
   - 9 sanal kutu (`kutu2`–`kutu10`, "Sanal Kutu N", tür "genel", `gercek = 0`). Koordinatlar **GEÇİCİ**: depo çevresinde, kutular (kutu1 dahil) birbirinden 100–399 m uzakta.
   - `ayarlar.py`'ye eklenenler: `TASMA = 100`, `TOPLAMA_DUSUSU = 50` (toplama = art arda iki ölçüm arasında en az 50 puan düşüş; ayrı tablo yok), `TOPLAMA_SAATLERI = (8, 16)`.
@@ -101,7 +101,8 @@ Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
   - Saatlik ortalama artış: gece 0,3, öğlen ~5,8. Hafta içi 2,7, hafta sonu 1,1. Yani örüntü belirgin.
   - `tur_gecti_mi` sınır testleri geçti. Canlı modda tur boşaltması çalışıyor.
   - Veritabanında şu an 14 günlük temiz geçmiş var.
-- Not: `/kutular` metin sırasıyla sıralıyor (`kutu1`, `kutu10`, `kutu2`…). Sadece görsel bir fark.
+- `/kutular` numara sırasıyla sıralanıyor (`kutu1`, `kutu2`, …, `kutu10`).
+- Açık konu: Canlı mod şu an veritabanına doğrudan yazıyor ve dolumu hızlandırıyor (`--hiz`). Kayıtlar gelecek tarihli değil, ama hızlandırılmış dolum gerçek zamanlı verinin analizini bozuyor. API üzerinden gerçek zamanla gönderme değişikliği konuşulacak.
 - Sıradaki iş: Aşama 6 (geçmiş ve analiz: `GET /kutular/{id}/gecmis`, saatlik ve günlük ortalama doluluk).
 
 ## 8. Benimle çalışma tercihlerim

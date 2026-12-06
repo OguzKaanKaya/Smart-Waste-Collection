@@ -65,7 +65,8 @@ def kutulari_son_olcumle_getir():
                        ) AS sira
                 FROM olcum
             ) o ON o.kutu_id = k.kutu_id AND o.sira = 1
-            ORDER BY k.kutu_id
+            -- Önce uzunluk, sonra metin: kutu1, kutu2, ..., kutu10 (numara sırası).
+            ORDER BY LENGTH(k.kutu_id), k.kutu_id
         """).fetchall()
     return [dict(s) for s in satirlar]
 
