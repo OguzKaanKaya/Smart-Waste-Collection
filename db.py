@@ -70,9 +70,38 @@ def kutulari_son_olcumle_getir():
     return [dict(s) for s in satirlar]
 
 
-def olcum_ekle(kutu_id, doluluk):
-    # Zamanı sunucu yazar: yerel saat, ISO formatı, saniye hassasiyeti.
-    zaman = datetime.now().isoformat(timespec="seconds")
+def kutu_ekle_veya_guncelle(kutu_id, ad, tur, enlem, boylam, gercek):
+    # Kutu yoksa eklenir, varsa bilgileri güncellenir (geçici koordinatlar değişince tekrar çalıştırmak yeter).
+    with closing(baglanti()) as con, con:
+        con.execute("""
+            INSERT INTO kutu (kutu_id, ad, tur, enlem, boylam, gercek)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(kutu_id) DO UPDATE SET
+                ad = excluded.ad, tur = excluded.tur, enlem = excluded.enlem,
+                boylam = excluded.boylam, gercek = excluded.gercek
+        """, (kutu_id, ad, tur, enlem, boylam, gercek))
+
+
+def sanal_olcumleri_sil():
+    # Sadece sanal kutuların (gercek = 0) ölçümleri silinir; gerçek kutunun verisine dokunulmaz.
+    with closing(baglanti()) as con, con:
+        imlec = con.execute(
+            "DELETE FROM olcum WHERE kutu_id IN (SELECT kutu_id FROM kutu WHERE gercek = 0)"
+        )
+    return imlec.rowcount
+
+
+def olcumleri_toplu_ekle(olcumler):
+    # olcumler: (kutu_id, doluluk, zaman) listesi. Tek işlemde yazılır (geçmiş veri üretimi için).
+    with closing(baglanti()) as con, con:
+        con.executemany("INSERT INTO olcum (kutu_id, doluluk, zaman) VALUES (?, ?, ?)", olcumler)
+
+
+def olcum_ekle(kutu_id, doluluk, zaman=None):
+    # Zaman verilmezse sunucu yazar: yerel saat, ISO formatı, saniye hassasiyeti.
+    # API (POST /olcum) zaman vermez; sadece simülatör geçmiş/canlı veri için zaman verebilir.
+    if zaman is None:
+        zaman = datetime.now().isoformat(timespec="seconds")
     with closing(baglanti()) as con, con:
         imlec = con.execute(
             "INSERT INTO olcum (kutu_id, doluluk, zaman) VALUES (?, ?, ?)",

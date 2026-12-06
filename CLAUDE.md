@@ -83,8 +83,26 @@ Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
 - Not: API doluluk yüzdesi alıyor; mesafe (cm) → yüzde dönüşümünü ESP32 tarafı yapacak (prototip ekibine iletilecek).
 - **Aşama 4 tamamlandı ve test edildi:** `GET /kutular` (her kutu + son ölçümün `doluluk`/`zaman` + `durum`) ve `GET /uyarilar` (sadece "toplanmalı" kutular). Son ölçüm **zamana göre** bulunur, eşitlikte `id`'ye bakılır (simülatör geçmiş tarihli veri yazabilir). Bunun için `db.py`'ye `kutulari_son_olcumle_getir()` eklendi (ROW_NUMBER, LEFT JOIN). Durum hesabı tek yerde: yeni `durum.py` → `durum_hesapla()` (≥ `ESIK` → "toplanmalı", altı → "normal", ölçüm yok → "veri yok") ve `kutulari_durumla_getir()`. `/kutular`, `/uyarilar` ve ileride rota bunu kullanacak. Testler: ölçüm yok, %50, tam %70, çoklu ölçüm, geçmiş tarihli kayıt, aynı zamanlı kayıt. Hepsi geçti.
 - Not: `zaman` ISO metni olarak sıralanıyor. Simülatör de aynı formatı (`YYYY-MM-DDTHH:MM:SS`) kullanmalı.
-- Not: `olcum` tablosunda 3 Aralık tarihli 11 kayıt var (muhtemelen `/docs` denemeleri). Aşama 4 testleri yedek üzerinde yapıldı, bu kayıtlar korundu. Silinip silinmeyeceğine Oğuz karar verecek.
-- Sıradaki iş: Aşama 5 (sanal kutular ve simülatör).
+- Not: `olcum` tablosunda `kutu1` için 14 deneme kaydı var (3 Aralık'tan 11, 6 Aralık 17:47–17:48'den 3 kayıt; muhtemelen `/docs` denemeleri). Testlerde korundu. Silinip silinmeyeceğine Oğuz karar verecek.
+- **Aşama 5 tamamlandı ve test edildi.** Verilen kararlar:
+  - 9 sanal kutu (`kutu2`–`kutu10`, "Sanal Kutu N", tür "genel", `gercek = 0`). Koordinatlar **GEÇİCİ**: depo çevresinde, kutular (kutu1 dahil) birbirinden 100–399 m uzakta.
+  - `ayarlar.py`'ye eklenenler: `TASMA = 100`, `TOPLAMA_DUSUSU = 50` (toplama = art arda iki ölçüm arasında en az 50 puan düşüş; ayrı tablo yok), `TOPLAMA_SAATLERI = (8, 16)`.
+  - Günde iki tur (08:00 ve 16:00). Turda doluluğu ≥ `ESIK` olan kutular %0–5'e iner; boşaltma ölçümü geçmiş modda tur saatinden 10 dk sonra, canlı modda aynı zaman damgasıyla yazılır. Turlar arasında kutu %100'e ulaşırsa taşar ve 100'de kalır.
+  - Dolma hızı: her kutunun temel hızı farklı (saatte 1,5–6 puan) × saat katsayısı (gece 0,1, öğlen 2,0) × hafta sonu 0,4 × rastgele sapma (0,7–1,3).
+  - Simülatör veritabanına `db.py` üzerinden doğrudan yazar. `POST /olcum` değişmedi, zamanı hâlâ sunucu yazar.
+- `db.py`'ye eklenenler: `kutu_ekle_veya_guncelle()` (upsert, koordinat değişince tekrar çalıştırmak yeter), `sanal_olcumleri_sil()`, `olcumleri_toplu_ekle()`. `olcum_ekle()`'ye isteğe bağlı `zaman` parametresi eklendi.
+- `simulator.py` kullanımı:
+  - `python simulator.py gecmis`: Son 14 günün saatlik verisini üretir (~3100 ölçüm). Önce sanal kutuların eski ölçümlerini siler, `kutu1`'e dokunmaz.
+  - `python simulator.py canli --aralik 5 --hiz 60`: Son doluluktan devam eder, ölçümleri şu anki zamanla yazar. Turlar gerçek saatte (08:00, 16:00) yapılır.
+- Test sonuçları:
+  - Tekrar çalıştırınca veri çoğalmıyor.
+  - Toplamaların hepsi ≥ 50 puan (en küçüğü ~66) ve sadece tur saatlerinde.
+  - Taşmış saatlik ölçüm oranı ~%1.
+  - Saatlik ortalama artış: gece 0,3, öğlen ~5,8. Hafta içi 2,7, hafta sonu 1,1. Yani örüntü belirgin.
+  - `tur_gecti_mi` sınır testleri geçti. Canlı modda tur boşaltması çalışıyor.
+  - Veritabanında şu an 14 günlük temiz geçmiş var.
+- Not: `/kutular` metin sırasıyla sıralıyor (`kutu1`, `kutu10`, `kutu2`…). Sadece görsel bir fark.
+- Sıradaki iş: Aşama 6 (geçmiş ve analiz: `GET /kutular/{id}/gecmis`, saatlik ve günlük ortalama doluluk).
 
 ## 8. Benimle çalışma tercihlerim
 - Türkçe, samimi konuş. Cevaplar kısa-orta uzunlukta olsun, çok uzun olmasın (ayrıntı istersem söylerim).

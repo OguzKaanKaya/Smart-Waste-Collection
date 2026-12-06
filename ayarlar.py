@@ -3,6 +3,15 @@
 # Uyarı eşiği (%): doluluk bu değer ve üstündeyse kutu "toplanmalı" sayılır.
 ESIK = 70
 
+# Taşma (%): doluluk bu değere ulaşınca kutu taşmış sayılır.
+TASMA = 100
+
+# Toplama tanımı: art arda iki ölçüm arasında doluluk en az bu kadar puan düşerse "toplama" sayılır.
+TOPLAMA_DUSUSU = 50
+
+# Toplama turlarının saatleri (simülatör kullanır): günde iki tur.
+TOPLAMA_SAATLERI = (8, 16)
+
 # SQLite veritabanı dosyası.
 DB_YOLU = "atik.db"
 
