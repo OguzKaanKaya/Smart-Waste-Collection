@@ -4,6 +4,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from db import kutu_var_mi, olcum_ekle, tablolari_olustur
+from durum import TOPLANMALI, kutulari_durumla_getir
 
 
 @asynccontextmanager
@@ -31,3 +32,13 @@ def olcum_al(giris: OlcumGiris):
     if not kutu_var_mi(giris.kutu_id):
         raise HTTPException(status_code=404, detail="Kutu bulunamadı")
     return olcum_ekle(giris.kutu_id, giris.doluluk)
+
+
+@app.get("/kutular")
+def kutular():
+    return kutulari_durumla_getir()
+
+
+@app.get("/uyarilar")
+def uyarilar():
+    return [k for k in kutulari_durumla_getir() if k["durum"] == TOPLANMALI]

@@ -48,6 +48,28 @@ def kutu_var_mi(kutu_id):
     return satir is not None
 
 
+def kutulari_son_olcumle_getir():
+    # Her kutu, en son ölçümüyle birlikte gelir. Ölçümü olmayan kutuda doluluk ve zaman None olur.
+    # "En son" önce zamana göre belirlenir, zaman eşitse id'ye bakılır.
+    # Sebep: simülatör geçmiş tarihli veri yazabilir, bu durumda id sırası zaman sırasıyla aynı olmaz.
+    # zaman ISO formatında (YYYY-MM-DDTHH:MM:SS) tutulduğu için metin sıralaması zaman sıralamasıyla aynıdır.
+    with closing(baglanti()) as con:
+        satirlar = con.execute("""
+            SELECT k.kutu_id, k.ad, k.tur, k.enlem, k.boylam, k.gercek,
+                   o.doluluk, o.zaman
+            FROM kutu k
+            LEFT JOIN (
+                SELECT kutu_id, doluluk, zaman,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY kutu_id ORDER BY zaman DESC, id DESC
+                       ) AS sira
+                FROM olcum
+            ) o ON o.kutu_id = k.kutu_id AND o.sira = 1
+            ORDER BY k.kutu_id
+        """).fetchall()
+    return [dict(s) for s in satirlar]
+
+
 def olcum_ekle(kutu_id, doluluk):
     # Zamanı sunucu yazar: yerel saat, ISO formatı, saniye hassasiyeti.
     zaman = datetime.now().isoformat(timespec="seconds")
