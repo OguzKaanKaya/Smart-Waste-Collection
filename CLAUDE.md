@@ -153,6 +153,12 @@ Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
     - Günlük dolum hızı hafta içi ~2,7, hafta sonu ~1,1.
     - Dolum hızı sıralaması simülatördeki temel hızlarla aynı (en hızlı kutu10, en yavaş kutu2).
   - Ortalama doluluk tur saatlerinden sonra düşüyor (09:00 ve 17:00 en düşük). Bu yüzden örüntüyü dolum hızı daha iyi gösteriyor.
+- `README.md`'ye **API Referansı** bölümü eklendi (web/mobil ekibi için).
+  - Giriş: adres, `/docs`, durumlar ve %70 eşiği, zaman formatı, dolum hızında hesaba katılmayanlar, hata formatı.
+  - Uç nokta başına: parametreler, gerçek veriden örnek istek ve cevap, hata kodları.
+  - Örnekler çalışan API'ye karşı otomatik doğrulandı: 11 JSON bloğu geçerli, 9 GET ve 1 POST örneği, 16 hata durumu. `POST` örneği yedek üzerinde denendi, veritabanı geri yüklendi.
+  - **Yeni uç nokta eklenince veya değişince bu bölüm de güncellenmeli.**
+- Not (Aşama 10 için): Kısa aralıklı ölçümlerde sensör gürültüsü dolum hızını şişirebilir. README örneği hazırlanırken 9 sn arayla gönderilen %45,5 → %46 ölçümleri `kutu1` için 200 puan/saat verdi. ESP32 bağlanınca gerçek veride kontrol edilmeli.
 - Sıradaki iş: Aşama 7 (rota: `GET /rota`, Haversine, en yakın komşu + OR-Tools, sabit rota karşılaştırması).
 
 ## 8. Benimle çalışma tercihlerim

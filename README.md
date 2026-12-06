@@ -11,6 +11,311 @@ uvicorn main:app
 
 Arayüz: http://127.0.0.1:8000/docs
 
+## API Referansı
+
+Bu bölüm web/mobil paneli yapanlar için. Örnek cevaplar 6 Aralık 2026'da veritabanındaki gerçek veriden alındı. Sayılar ve tarihler zamanla değişir, ama alanlar ve yapı aynı kalır.
+
+### Giriş
+
+**Adres:** API şu an `http://127.0.0.1:8000` adresinde çalışıyor. Bu adrese sadece API'nin çalıştığı bilgisayardan erişilebiliyor. Ağdaki diğer cihazlardan erişim ve CORS ayarı henüz yapılmadı (Aşama 9).
+
+**Deneme sayfası:** Tarayıcıda `http://127.0.0.1:8000/docs` adresini aç. Her uç noktayı orada "Try it out" ile deneyebilirsin.
+
+**Kutu durumları:** Durum, her kutunun **en son** ölçümüne göre belirlenir.
+
+| Durum | Anlamı |
+|---|---|
+| `toplanmalı` | Doluluk **%70 veya üstü**. Toplayıcılar uyarılır. |
+| `normal` | Doluluk %70'in altında. |
+| `veri yok` | Kutudan henüz hiç ölçüm gelmedi. |
+
+Not: Tam %70 de `toplanmalı` sayılır.
+
+**Kutular:** `kutu1` gerçek kutudur (`gercek: 1`). `kutu2`–`kutu10` sanal kutulardır (`gercek: 0`), verileri simülasyondur.
+
+**Zaman:**
+- Format: `YYYY-MM-DDTHH:MM:SS`, örneğin `2026-12-06T18:00:00`. Yerel saat, saat dilimi bilgisi yok.
+- Ölçümün zamanını **sunucu** yazar. Ölçüm gönderirken zaman gönderilmez, gönderilirse yok sayılır.
+- Tarih parametrelerinde sadece tarih (`2026-12-06`) de verilebilir, o günün 00:00'ı olarak alınır.
+- Saat dilimli bir tarih verilirse (örneğin sonu `Z` ile biten), yerel saate çevrilir.
+
+**Dolum hızı:** Bir kutunun saatte kaç yüzde puan dolduğunu gösterir (birim: puan/saat). Art arda gelen iki ölçüm arasındaki artıştan hesaplanır. Şu durumlar hesaba **katılmaz**:
+- **Toplama düşüşleri:** Doluluk iki ölçüm arasında en az 50 puan düştüyse bu bir toplamadır, dolum sayılmaz.
+- **%100'de bekleme:** Kutu doluyken artış ölçülemez. Bu yüzden taşma dönemlerinde hız biraz düşük çıkar.
+- **2 saatten uzun kesintiler:** İki ölçüm arası 2 saatten uzunsa, aradaki artışın hangi saate ait olduğu belli değildir.
+- **Aynı saniyedeki iki ölçüm.**
+
+**Ortalamalar:** Önce her kutunun kendi ortalaması alınır, sonra kutular arasında ortalama yapılır. Böylece sık ölçüm gönderen bir kutu sonucu tek başına belirlemez.
+
+**Hata cevapları:**
+- `404` ve `422` (bizim kontrolümüz): `{"detail": "açıklama"}`
+- `422` (parametre veya gövde biçimi hatalı): `detail` bir listedir. Her elemanda hatalı alanın yeri (`loc`) ve mesajı (`msg`) bulunur. Örnek:
+
+```json
+{"detail":[{"type":"less_than_equal","loc":["body","doluluk"],"msg":"Input should be less than or equal to 100","input":150,"ctx":{"le":100.0}}]}
+```
+
+---
+
+### GET /
+
+API'nin çalışıp çalışmadığını kontrol eder.
+
+**Parametreler:** Yok.
+
+**Örnek istek:** `GET http://127.0.0.1:8000/`
+
+**Örnek cevap (200):**
+
+```json
+{"durum":"çalışıyor"}
+```
+
+**Hata kodları:** Yok.
+
+---
+
+### POST /olcum
+
+Bir kutunun doluluk ölçümünü kaydeder. ESP32 (ve simülatör) bunu kullanır. Zamanı sunucu yazar.
+
+**Gövde (JSON):**
+
+| Alan | Zorunlu | Değer |
+|---|---|---|
+| `kutu_id` | Evet | Var olan bir kutu, örneğin `"kutu1"` |
+| `doluluk` | Evet | 0 ile 100 arasında sayı (ondalık olabilir) |
+
+Gövdede başka alan (örneğin `zaman`) gönderilirse yok sayılır.
+
+**Örnek istek:**
+
+```
+POST http://127.0.0.1:8000/olcum
+Content-Type: application/json
+
+{"kutu_id": "kutu1", "doluluk": 45.5}
+```
+
+**Örnek cevap (201):** Kaydedilen ölçüm döner.
+
+```json
+{"id":19950,"kutu_id":"kutu1","doluluk":45.5,"zaman":"2026-12-06T19:49:50"}
+```
+
+**Hata kodları:**
+
+| Kod | Ne zaman |
+|---|---|
+| `404` | Kutu yok: `{"detail":"Kutu bulunamadı"}` |
+| `422` | `doluluk` 0'dan küçük ya da 100'den büyük, sayı değil ya da hiç yok. `kutu_id` eksik. JSON bozuk. |
+
+---
+
+### GET /kutular
+
+Tüm kutuları son ölçümleri ve durumlarıyla birlikte listeler. Harita ve ana ekran için kullanılır. Kutular numara sırasıyla gelir (`kutu1`, `kutu2`, …, `kutu10`).
+
+**Parametreler:** Yok.
+
+**Örnek istek:** `GET http://127.0.0.1:8000/kutular`
+
+**Örnek cevap (200):** 10 kutudan 2'si gösteriliyor.
+
+```json
+[
+  {"kutu_id":"kutu1","ad":"Kutu 1","tur":"genel","enlem":40.9475,"boylam":29.38,"gercek":1,"doluluk":null,"zaman":null,"durum":"veri yok"},
+  {"kutu_id":"kutu6","ad":"Sanal Kutu 6","tur":"genel","enlem":40.94656,"boylam":29.38128,"gercek":0,"doluluk":70.8,"zaman":"2026-12-06T18:00:00","durum":"toplanmalı"}
+]
+```
+
+| Alan | Anlamı |
+|---|---|
+| `kutu_id`, `ad` | Kutunun kimliği ve adı |
+| `tur` | Atık türü (şu an hepsi `genel`) |
+| `enlem`, `boylam` | Konum. Koordinatlar şimdilik **geçici**. |
+| `gercek` | `1` gerçek kutu, `0` sanal kutu |
+| `doluluk`, `zaman` | Son ölçüm. Ölçüm yoksa `null`. |
+| `durum` | `toplanmalı`, `normal` ya da `veri yok` |
+
+**Hata kodları:** Yok.
+
+---
+
+### GET /uyarilar
+
+Sadece `toplanmalı` durumundaki kutuları (son ölçümü %70 veya üstü) listeler. Alanlar `/kutular` ile aynıdır. Uyarı yoksa boş liste (`[]`) döner.
+
+**Parametreler:** Yok.
+
+**Örnek istek:** `GET http://127.0.0.1:8000/uyarilar`
+
+**Örnek cevap (200):**
+
+```json
+[{"kutu_id":"kutu6","ad":"Sanal Kutu 6","tur":"genel","enlem":40.94656,"boylam":29.38128,"gercek":0,"doluluk":70.8,"zaman":"2026-12-06T18:00:00","durum":"toplanmalı"}]
+```
+
+**Hata kodları:** Yok.
+
+---
+
+### GET /kutular/{kutu_id}/gecmis
+
+Bir kutunun belirli bir zaman aralığındaki ölçümlerini, eskiden yeniye sıralı olarak döner. Doluluk grafiği için kullanılır.
+
+**Parametreler:**
+
+| Ad | Yer | Zorunlu | Varsayılan | Değer |
+|---|---|---|---|---|
+| `kutu_id` | Adres | Evet | – | Var olan bir kutu |
+| `baslangic` | Sorgu | Hayır | `bitis`'ten 24 saat önce | Tarih-saat, örneğin `2026-12-06T14:00:00` |
+| `bitis` | Sorgu | Hayır | Şu an | Tarih-saat |
+
+`baslangic` ve `bitis` aralığa dahildir.
+
+**Örnek istek:** `GET http://127.0.0.1:8000/kutular/kutu6/gecmis?baslangic=2026-12-06T14:00:00&bitis=2026-12-06T18:00:00`
+
+**Örnek cevap (200):**
+
+```json
+{"kutu_id":"kutu6","baslangic":"2026-12-06T14:00:00","bitis":"2026-12-06T18:00:00","olcum_sayisi":5,"olcumler":[{"id":18551,"doluluk":62.7,"zaman":"2026-12-06T14:00:00"},{"id":18552,"doluluk":65.7,"zaman":"2026-12-06T15:00:00"},{"id":18553,"doluluk":66.9,"zaman":"2026-12-06T16:00:00"},{"id":18554,"doluluk":69.0,"zaman":"2026-12-06T17:00:00"},{"id":18555,"doluluk":70.8,"zaman":"2026-12-06T18:00:00"}]}
+```
+
+Aralıkta ölçüm yoksa `olcum_sayisi` 0 ve `olcumler` boş liste olur.
+
+**Hata kodları:**
+
+| Kod | Ne zaman |
+|---|---|
+| `404` | Kutu yok: `{"detail":"Kutu bulunamadı"}` |
+| `422` | `baslangic`, `bitis`'ten sonra: `{"detail":"baslangic, bitis'ten sonra olamaz"}` |
+| `422` | Tarih biçimi hatalı (örneğin `baslangic=dun`) |
+
+---
+
+### GET /analiz/saatlik
+
+Saatlere göre ortalama doluluk ve ortalama dolum hızını döner. Atık oluşum örüntüsünü (öğlen hızlı, gece yavaş) görmek için kullanılır.
+
+**Parametreler:**
+
+| Ad | Zorunlu | Varsayılan | Değer |
+|---|---|---|---|
+| `tur` | Hayır | `profil` | `profil`: günün her saati (0–23) için, tüm günlerin ortalaması. `seri`: her takvim saati için ayrı değer (örneğin `2026-12-06T13:00`). |
+| `kutu_id` | Hayır | Yok (tüm kutular) | Var olan bir kutu. Verilirse sadece o kutu hesaplanır. |
+| `gun` | Hayır | `14` | Son kaç güne bakılacağı, 1–365 arası tam sayı |
+
+**Örnek istek:** `GET http://127.0.0.1:8000/analiz/saatlik?tur=profil&gun=14`
+
+**Örnek cevap (200):** 24 saatten 3'ü gösteriliyor.
+
+```json
+{"donem":"saatlik","tur":"profil","gun":14,"kutu_id":null,"dolum_hizi_birimi":"puan/saat","veriler":[
+  {"saat":3,"ortalama_doluluk":45.94,"ortalama_dolum_hizi":0.3,"kutu_sayisi":9},
+  {"saat":12,"ortalama_doluluk":42.82,"ortalama_dolum_hizi":5.87,"kutu_sayisi":9},
+  {"saat":20,"ortalama_doluluk":40.03,"ortalama_dolum_hizi":1.49,"kutu_sayisi":9}
+]}
+```
+
+**`tur=seri` örneği:** `GET http://127.0.0.1:8000/analiz/saatlik?tur=seri&kutu_id=kutu6&gun=1` (23 satırdan 2'si gösteriliyor)
+
+```json
+{"donem":"saatlik","tur":"seri","gun":1,"kutu_id":"kutu6","dolum_hizi_birimi":"puan/saat","veriler":[
+  {"saat":"2026-12-06T12:00","ortalama_doluluk":55.9,"ortalama_dolum_hizi":3.6,"kutu_sayisi":1},
+  {"saat":"2026-12-06T18:00","ortalama_doluluk":70.8,"ortalama_dolum_hizi":null,"kutu_sayisi":1}
+]}
+```
+
+| Alan | Anlamı |
+|---|---|
+| `saat` | Profilde 0–23 arası sayı. Seride `YYYY-MM-DDTHH:00`. |
+| `ortalama_doluluk` | Yüzde |
+| `ortalama_dolum_hizi` | puan/saat. Hesaplanamıyorsa `null` (örneğin son saatte henüz sonraki ölçüm yok). |
+| `kutu_sayisi` | O satıra verisi giren kutu sayısı |
+
+Sadece verisi olan saatler listelenir. Hiç veri yoksa `veriler` boş liste olur.
+
+**Hata kodları:**
+
+| Kod | Ne zaman |
+|---|---|
+| `404` | `kutu_id` verilmiş ama kutu yok: `{"detail":"Kutu bulunamadı"}` |
+| `422` | `tur` `seri` ya da `profil` değil. `gun` 1–365 arası tam sayı değil. |
+
+---
+
+### GET /analiz/gunluk
+
+Günlere göre ortalama doluluk ve ortalama dolum hızını döner. Hafta içi / hafta sonu farkını görmek için kullanılır. Parametreler ve hata kodları `/analiz/saatlik` ile aynıdır.
+
+| `tur` | Ne döner |
+|---|---|
+| `profil` (varsayılan) | Haftanın her günü için bir satır: `gun` (0 = Pazartesi … 6 = Pazar) ve `gun_adi` (`Pzt`, `Sal`, `Çar`, `Per`, `Cum`, `Cmt`, `Paz`) |
+| `seri` | Her tarih için bir satır: `tarih` (`YYYY-MM-DD`). İlk ve son gün kısmi olabilir, çünkü süre şu andan geriye sayılır. |
+
+`ortalama_dolum_hizi` burada da **puan/saat** birimindedir (günlük toplam değil).
+
+**Örnek istek:** `GET http://127.0.0.1:8000/analiz/gunluk`
+
+**Örnek cevap (200):**
+
+```json
+{"donem":"gunluk","tur":"profil","gun":14,"kutu_id":null,"dolum_hizi_birimi":"puan/saat","veriler":[
+  {"gun":0,"gun_adi":"Pzt","ortalama_doluluk":41.25,"ortalama_dolum_hizi":2.65,"kutu_sayisi":9},
+  {"gun":1,"gun_adi":"Sal","ortalama_doluluk":46.93,"ortalama_dolum_hizi":2.72,"kutu_sayisi":9},
+  {"gun":2,"gun_adi":"Çar","ortalama_doluluk":42.37,"ortalama_dolum_hizi":2.67,"kutu_sayisi":9},
+  {"gun":3,"gun_adi":"Per","ortalama_doluluk":46.75,"ortalama_dolum_hizi":2.73,"kutu_sayisi":9},
+  {"gun":4,"gun_adi":"Cum","ortalama_doluluk":44.99,"ortalama_dolum_hizi":2.73,"kutu_sayisi":9},
+  {"gun":5,"gun_adi":"Cmt","ortalama_doluluk":41.52,"ortalama_dolum_hizi":1.13,"kutu_sayisi":9},
+  {"gun":6,"gun_adi":"Paz","ortalama_doluluk":39.96,"ortalama_dolum_hizi":1.12,"kutu_sayisi":9}
+]}
+```
+
+**`tur=seri` örneği:** `GET http://127.0.0.1:8000/analiz/gunluk?tur=seri&gun=3`
+
+```json
+{"donem":"gunluk","tur":"seri","gun":3,"kutu_id":null,"dolum_hizi_birimi":"puan/saat","veriler":[
+  {"tarih":"2026-12-03","ortalama_doluluk":47.7,"ortalama_dolum_hizi":1.48,"kutu_sayisi":9},
+  {"tarih":"2026-12-04","ortalama_doluluk":44.53,"ortalama_dolum_hizi":2.7,"kutu_sayisi":9},
+  {"tarih":"2026-12-05","ortalama_doluluk":39.21,"ortalama_dolum_hizi":1.13,"kutu_sayisi":9},
+  {"tarih":"2026-12-06","ortalama_doluluk":48.6,"ortalama_dolum_hizi":1.21,"kutu_sayisi":9}
+]}
+```
+
+---
+
+### GET /analiz/dolum-hizi
+
+Kutuları ortalama dolum hızına göre, **en hızlı dolan önce** olacak şekilde sıralar. Verisi olmayan kutular (`ortalama_dolum_hizi: null`) sonda yer alır. Tüm kutular listelenir.
+
+**Parametreler:**
+
+| Ad | Zorunlu | Varsayılan | Değer |
+|---|---|---|---|
+| `gun` | Hayır | `14` | Son kaç güne bakılacağı, 1–365 arası tam sayı |
+
+**Örnek istek:** `GET http://127.0.0.1:8000/analiz/dolum-hizi`
+
+**Örnek cevap (200):** 10 kutudan 4'ü gösteriliyor.
+
+```json
+{"gun":14,"dolum_hizi_birimi":"puan/saat","kutular":[
+  {"kutu_id":"kutu10","ad":"Sanal Kutu 10","gercek":0,"ortalama_dolum_hizi":3.53,"sira":1},
+  {"kutu_id":"kutu9","ad":"Sanal Kutu 9","gercek":0,"ortalama_dolum_hizi":3.2,"sira":2},
+  {"kutu_id":"kutu2","ad":"Sanal Kutu 2","gercek":0,"ortalama_dolum_hizi":0.96,"sira":9},
+  {"kutu_id":"kutu1","ad":"Kutu 1","gercek":1,"ortalama_dolum_hizi":null,"sira":10}
+]}
+```
+
+**Hata kodları:**
+
+| Kod | Ne zaman |
+|---|---|
+| `422` | `gun` 1–365 arası tam sayı değil |
+
+---
+
 ## Simülatör (sanal kutular)
 
 `kutu2`–`kutu10` sanal kutulardır (`gercek = 0`), verileri simülasyondur.
