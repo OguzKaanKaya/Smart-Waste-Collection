@@ -99,7 +99,17 @@ Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
     - Turlar gerçek saatte (08:00, 16:00) yapılır.
     - API başlangıçta kapalıysa hata verip çıkar. Çalışırken kapanırsa uyarı yazar ve devam eder.
     - Parametreler: `--aralik`, `--api` (varsayılan `http://127.0.0.1:8000`).
-  - `--hiz K`: **Sadece gösterim için.** Dolumu K kat hızlandırır, varsayılan aralık 5 sn olur, ekrana uyarı yazar. Zaman gerçek kaldığı için analizi bozar. Gösterimden sonra `gecmis` ile sıfırlanmalı (README'de yazılı).
+  - `--hiz K`: **Sadece gösterim için.**
+    - Simülatör kendi simülasyon saatini tutar. Saat başlatıldığı andaki gerçek saatten başlar ve K kat hızlı akar (60: 1 gerçek dk = 1 sim saati).
+    - Dolumdaki saat/gün etkisi ve otomatik turlar bu saate göre işler.
+    - Dolum saat sınırlarında bölünerek hesaplanır (`donem_dolumu`).
+    - Varsayılan aralık 5 sn olur. Terminalde `[Sim Pzt 16:00]` etiketi görünür, ekrana uyarı yazılır.
+    - Kayıt zamanını yine sunucu yazar, bu yüzden analizi bozar. Gösterimden sonra `gecmis` ile sıfırlanmalı (README'de yazılı).
+    - `--hiz 1`'de simülasyon saati gerçek saatle aynıdır.
+  - `--otomatik-tur acik|kapali` (varsayılan `acik`).
+  - Çalışırken **`t` + Enter** ile hemen elle tur yapılır (arka plan thread'i + `threading.Event`, aralık beklenmez). Tur çıktısı: `TOPLAMA (elle|otomatik): kutu3 %87 → %2`.
+  - Otomatik ve elle tur aynı `toplama_turu()` fonksiyonunu kullanır. `tur_gecti_mi` artık aradaki tüm günlere bakıyor.
+  - README'deki sunum komutu: `python simulator.py canli --hiz 60`. `--otomatik-tur kapali` "turu sadece elle yapmak istersen" diye alternatif olarak yazılı.
 - `README.md` (taslak) oluşturuldu: çalıştırma, simülatör kullanımı, gösterim sonrası sıfırlama adımı. Tam hâli Aşama 11'de yazılacak.
 - Test sonuçları:
   - Tekrar çalıştırınca veri çoğalmıyor.
@@ -112,6 +122,10 @@ Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
     - Varsayılan aralık 60 sn, `--hiz` kullanılınca 5 sn ve uyarı çıkıyor.
     - Zorla tur testinde boşaltma çalıştı.
     - API kapalı senaryoları (başlangıçta ve çalışırken) beklendiği gibi çalıştı.
+    - `donem_dolumu` saat ve hafta sonu bölme testleri geçti. Çok günlü `tur_gecti_mi` testi geçti.
+    - `t` + Enter ile elle tur, `--aralik 10` beklemeden hemen yapılıyor.
+    - Otomatik tur simülasyon saatindeki 08:00'da yapıldı. `kapali` iken hiç yapılmadı.
+    - `--hiz 1`'de gerçek zaman etiketi gösteriliyor. Girdi kapalıyken (EOF) çökme yok.
   - Veritabanında şu an 14 günlük temiz sanal geçmiş var, `kutu1`'de ölçüm yok.
 - `/kutular` numara sırasıyla sıralanıyor (`kutu1`, `kutu2`, …, `kutu10`).
 - Sıradaki iş: Aşama 6 (geçmiş ve analiz: `GET /kutular/{id}/gecmis`, saatlik ve günlük ortalama doluluk).

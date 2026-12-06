@@ -5,9 +5,12 @@
 #   python simulator.py gecmis  -> son 14 günün saatlik verisini doğrudan veritabanına yazar
 #   python simulator.py canli   -> API çalışırken, ESP32 gibi POST /olcum ile gerçek zamanlı gönderir
 #       --aralik SN  gönderme aralığı (varsayılan: ayarlar.OLCUM_ARALIGI_SN; --hiz ile 5 sn)
-#       --hiz K      SADECE GÖSTERİM İÇİN dolumu K kat hızlandırır; analizi bozar,
-#                    sonra "python simulator.py gecmis" ile sanal veri sıfırlanmalı
+#       --hiz K      SADECE GÖSTERİM İÇİN: simülasyon saati K kat hızlı akar (60: 1 gerçek dk = 1 sim saati);
+#                    dolum ve otomatik turlar bu saate göre işler. Kayıt zamanını yine sunucu yazar,
+#                    bu yüzden analizi bozar: sonra "python simulator.py gecmis" ile sanal veri sıfırlanmalı
+#       --otomatik-tur acik|kapali  saatli turlar (varsayılan acik)
 #       --api URL    API adresi (varsayılan http://127.0.0.1:8000)
+#   Canlı mod çalışırken "t" + Enter: hemen elle toplama turu.
 #
 # Kurallar:
 #   - Kutular farklı hızda dolar; hız saate (öğlen hızlı, gece yavaş) ve güne (hafta sonu yavaş) göre değişir.
@@ -18,6 +21,7 @@ import argparse
 import json
 import random
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -63,6 +67,7 @@ GECMIS_GUN = 14
 TOPLAMA_GECIKMESI = timedelta(minutes=10)  # turdaki boşaltma ölçümü, tur saatinden bu kadar sonra yazılır
 VARSAYILAN_API = "http://127.0.0.1:8000"
 GOSTERIM_ARALIGI_SN = 5  # --hiz kullanılırken (gösterim) varsayılan gönderme aralığı
+GUN_KISALTMALARI = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"]
 
 
 def zaman_yazi(an):
@@ -76,6 +81,19 @@ def dolma_miktari(temel_hiz, an, saat):
     if an.weekday() >= 5:
         katsayi *= HAFTA_SONU_KATSAYISI
     return temel_hiz * katsayi * saat * random.uniform(*RASTGELE_ARALIK)
+
+
+def donem_dolumu(temel_hiz, bas, bit):
+    # bas–bit arasındaki dolum. Saat sınırlarında bölünür: 10:30–11:30 yarım saat sabah,
+    # yarım saat öğlen katsayısıyla dolar (geçmiş modun saatlik adımlarıyla tutarlı).
+    toplam = 0.0
+    an = bas
+    while an < bit:
+        saat_sonu = an.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        parca_sonu = min(saat_sonu, bit)
+        toplam += dolma_miktari(temel_hiz, an, (parca_sonu - an).total_seconds() / 3600)
+        an = parca_sonu
+    return toplam
 
 
 def bosaltilmis_doluluk():
@@ -124,12 +142,14 @@ def gecmis_uret():
 
 
 def tur_gecti_mi(onceki, simdi):
-    # (onceki, simdi] aralığında bir toplama turu saati var mı?
-    for gun in {onceki.date(), simdi.date()}:
+    # (onceki, simdi] aralığında bir toplama turu saati var mı? Aradaki tüm günlere bakılır.
+    gun = onceki.date()
+    while gun <= simdi.date():
         for saat in TOPLAMA_SAATLERI:
             tur = datetime(gun.year, gun.month, gun.day, saat)
             if onceki < tur <= simdi:
                 return True
+        gun += timedelta(days=1)
     return False
 
 
@@ -151,10 +171,46 @@ def olcum_gonder(api, kutu_id, doluluk):
         return False
 
 
-def canli(aralik, hiz, api):
-    # Her "aralik" saniyede bir, geçen gerçek süre kadar dolum eklenir ve POST /olcum ile gönderilir.
-    # hiz > 1 sadece gösterim içindir: dolum hızlanır ama zaman gerçek kalır, bu da analizi bozar.
-    # Toplama turları gerçek saatte (TOPLAMA_SAATLERI) yapılır.
+def toplama_turu(api, doluluklar, etiket, tur_tipi):
+    # Doluluğu ESIK ve üstü kutular boşaltılır; boşaltılmış ölçüm POST /olcum ile gönderilir.
+    # (Dolu ölçüm, turdan hemen önceki adımda zaten gönderilmiştir; böylece düşüş kayda geçer.
+    # Aynı saniyeye düşerse "son ölçüm" eşitlikte büyük id'ye baktığı için boşaltılmış değer olur.)
+    toplanan = 0
+    for kutu_id, d in doluluklar.items():
+        if d >= ESIK:
+            yeni = bosaltilmis_doluluk()
+            olcum_gonder(api, kutu_id, yeni)
+            print(f"{etiket} TOPLAMA ({tur_tipi}): {kutu_id} %{d:.0f} → %{yeni:.0f}")
+            doluluklar[kutu_id] = yeni
+            toplanan += 1
+    if toplanan == 0:
+        print(f"{etiket} TOPLAMA ({tur_tipi}): %{ESIK} ve üstü kutu yok")
+
+
+def klavye_dinle(tur_istegi):
+    # Arka planda satır okur; "t" + Enter gelince tur isteği verir. Girdi kapanırsa (EOF) sessizce biter.
+    try:
+        for satir in sys.stdin:
+            if satir.strip().lower() == "t":
+                tur_istegi.set()
+    except (OSError, ValueError):
+        pass
+
+
+def bekle(olay, sure):
+    # "sure" saniye ya da olay gelene kadar bekler. Kısa parçalarla beklenir ki Ctrl+C hemen çalışsın.
+    bitis = time.monotonic() + sure
+    while (kalan := bitis - time.monotonic()) > 0:
+        if olay.wait(min(kalan, 0.2)):
+            return True
+    return False
+
+
+def canli(aralik, hiz, api, otomatik_tur=True):
+    # Her "aralik" saniyede (ya da "t" + Enter ile hemen) dolum eklenir ve POST /olcum ile gönderilir.
+    # Simülasyon saati: başlangıçta gerçek saatle aynı, "hiz" kat hızlı akar (hiz=1: gerçek saat).
+    # Dolumdaki saat/gün etkisi ve otomatik turlar (TOPLAMA_SAATLERI) bu saate göre işler.
+    # Kayıt zamanını sunucu yazar; hiz > 1 sadece gösterim içindir ve analizi bozar.
     sanal_kutulari_kaydet()
     try:
         son = {k["kutu_id"]: k["doluluk"] for k in api_istek(api, "/kutular")}
@@ -165,29 +221,45 @@ def canli(aralik, hiz, api):
         d = son.get(kutu_id)
         doluluklar[kutu_id] = d if d is not None else random.uniform(0, 40)
 
-    print(f"Canlı mod: {api} adresine her {aralik:g} sn'de ölçüm, hız x{hiz:g}. Durdurmak için Ctrl+C.")
+    otomatik_yazi = "açık (" + ", ".join(f"{s:02d}:00" for s in TOPLAMA_SAATLERI) + ")" if otomatik_tur else "kapalı"
+    print(f"Canlı mod: {api} adresine her {aralik:g} sn'de ölçüm, hız x{hiz:g}, otomatik tur {otomatik_yazi}.")
+    print("Elle toplama turu için: t + Enter. Durdurmak için: Ctrl+C.")
     if hiz != 1:
         print("UYARI: --hiz 1'den farklı. Dolum hızlandırılmış; bu veri analizi ve taşma oranını bozar.")
         print("       Gösterimden sonra 'python simulator.py gecmis' ile sanal veriyi sıfırla.")
-    onceki = datetime.now()
+
+    tur_istegi = threading.Event()
+    threading.Thread(target=klavye_dinle, args=(tur_istegi,), daemon=True).start()
+
+    gercek_baslangic = datetime.now()
+
+    def sim_saati(gercek):
+        return gercek_baslangic + (gercek - gercek_baslangic) * hiz
+
+    onceki_sim = gercek_baslangic
     try:
         while True:
-            time.sleep(aralik)
+            elle = bekle(tur_istegi, aralik)
+            tur_istegi.clear()
             simdi = datetime.now()
-            gecen_saat = (simdi - onceki).total_seconds() * hiz / 3600
-            tur = tur_gecti_mi(onceki, simdi)
+            simdi_sim = sim_saati(simdi)
+            if hiz != 1:
+                etiket = f"[Sim {GUN_KISALTMALARI[simdi_sim.weekday()]} {simdi_sim:%H:%M}]"
+            else:
+                etiket = zaman_yazi(simdi)
+
+            # Önce dolum ve dolu ölçümlerin gönderimi
             for kutu_id, _, _, temel_hiz in SANAL_KUTULAR:
-                d = min(TASMA, doluluklar[kutu_id] + dolma_miktari(temel_hiz, simdi, gecen_saat))
+                d = min(TASMA, doluluklar[kutu_id] + donem_dolumu(temel_hiz, onceki_sim, simdi_sim))
                 olcum_gonder(api, kutu_id, d)
-                if tur and d >= ESIK:
-                    # Önce dolu, sonra boşaltılmış ölçüm gönderilir. Aynı saniyeye düşerse
-                    # "son ölçüm" eşitlikte büyük id'ye baktığı için boşaltılmış değer olur.
-                    d = bosaltilmis_doluluk()
-                    olcum_gonder(api, kutu_id, d)
                 doluluklar[kutu_id] = d
-            ozet = " ".join(f"{k}:{v:.0f}" for k, v in doluluklar.items())
-            print(f"{zaman_yazi(simdi)}{' [TUR]' if tur else ''} {ozet}")
-            onceki = simdi
+            print(f"{etiket} " + " ".join(f"{k}:{v:.0f}" for k, v in doluluklar.items()))
+
+            # Sonra tur (elle istenmişse ya da sim saatinde tur saati geçildiyse; ikisi birden ise tek tur)
+            otomatik = otomatik_tur and tur_gecti_mi(onceki_sim, simdi_sim)
+            if elle or otomatik:
+                toplama_turu(api, doluluklar, etiket, "elle" if elle else "otomatik")
+            onceki_sim = simdi_sim
     except KeyboardInterrupt:
         print("Canlı mod durduruldu.")
 
@@ -201,6 +273,8 @@ def main():
                    help=f"Gönderimler arası saniye (varsayılan {OLCUM_ARALIGI_SN}; --hiz ile {GOSTERIM_ARALIGI_SN})")
     c.add_argument("--hiz", type=float, default=1,
                    help="SADECE GÖSTERİM: dolum hızlandırma katsayısı (varsayılan 1 = gerçek hız)")
+    c.add_argument("--otomatik-tur", choices=["acik", "kapali"], default="acik",
+                   help="Saatli toplama turları (varsayılan acik); kapali: tur sadece t + Enter ile")
     c.add_argument("--api", default=VARSAYILAN_API, help=f"API adresi (varsayılan {VARSAYILAN_API})")
     arguman = ayristirici.parse_args()
 
@@ -210,7 +284,7 @@ def main():
         aralik = arguman.aralik
         if aralik is None:
             aralik = GOSTERIM_ARALIGI_SN if arguman.hiz != 1 else OLCUM_ARALIGI_SN
-        canli(aralik, arguman.hiz, arguman.api)
+        canli(aralik, arguman.hiz, arguman.api, arguman.otomatik_tur == "acik")
 
 
 if __name__ == "__main__":

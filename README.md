@@ -29,7 +29,9 @@ Her çalıştırmada sanal kutuların eski ölçümleri silinip yeniden üretili
 python simulator.py canli
 ```
 
-Gönderme aralığı `ayarlar.OLCUM_ARALIGI_SN` (60 sn). İsteğe bağlı parametreler: `--aralik SN`, `--api URL`.
+Gönderme aralığı `ayarlar.OLCUM_ARALIGI_SN` (60 sn). Toplama turları 08:00 ve 16:00'da yapılır. İsteğe bağlı parametreler: `--aralik SN`, `--api URL`, `--otomatik-tur acik|kapali`.
+
+Çalışırken **`t` + Enter** ile hemen bir toplama turu yapılır. %70 ve üstü kutular boşalır, terminalde `TOPLAMA (elle): kutu3 %87 → %2` gibi satırlar çıkar.
 
 ### Sunum gösterimi (`--hiz`)
 
@@ -37,7 +39,18 @@ Gönderme aralığı `ayarlar.OLCUM_ARALIGI_SN` (60 sn). İsteğe bağlı parame
 python simulator.py canli --hiz 60
 ```
 
-Bu komut dolumu 60 kat hızlandırır, varsayılan gönderme aralığı 5 sn olur. **Sadece gösterim içindir.** Zaman gerçek kaldığı için hızlandırılmış dolum saatlik analizleri ve taşma oranını bozar.
+- Simülatör kendi saatini tutar. Bu saat başlatıldığı andaki gerçek saatten başlar ve 60 kat hızlı akar: 1 gerçek dakika = 1 simülasyon saati. Varsayılan gönderme aralığı 5 sn olur.
+- Dolum (öğlen hızlı, gece yavaş, hafta sonu yavaş) ve otomatik turlar bu saate göre işler. Simülasyonda 08:00 ve 16:00 geldiğinde kendiliğinden tur olur.
+- Terminalde her satırda simülasyon saati görünür, örneğin `[Sim Pzt 16:00]`.
+- İstediğin an **`t` + Enter** ile elle tur başlatabilirsin.
+
+Turu sadece elle yapmak istersen, otomatik turları kapat:
+
+```
+python simulator.py canli --hiz 60 --otomatik-tur kapali
+```
+
+**Bu mod sadece gösterim içindir.** Kayıtların zamanını yine sunucu (gerçek saat) yazar, ama dolum hızlandırılmış saate göre olur. Bu yüzden saatlik analizler ve taşma oranı bozulur.
 
 **Gösterimden sonra mutlaka sanal veriyi sıfırla:**
 
