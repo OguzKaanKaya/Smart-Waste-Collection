@@ -142,7 +142,7 @@ Tüm kutuları son ölçümleri ve durumlarıyla birlikte listeler. Harita ve an
 |---|---|
 | `kutu_id`, `ad` | Kutunun kimliği ve adı |
 | `tur` | Atık türü (şu an hepsi `genel`) |
-| `enlem`, `boylam` | Konum. Koordinatlar şimdilik **geçici**. |
+| `enlem`, `boylam` | Konum (kampüs içinde, yol kenarında). |
 | `gercek` | `1` gerçek kutu, `0` sanal kutu |
 | `doluluk`, `zaman` | Son ölçüm. Ölçüm yoksa `null`. |
 | `durum` | `toplanmalı`, `normal` ya da `veri yok` |
@@ -465,7 +465,7 @@ Kampüs sınırını haritada çizmek için `kampus_siniri.geojson` dosyasını 
 
 ## Simülatör (sanal kutular)
 
-`kutu2`–`kutu10` sanal kutulardır (`gercek = 0`), verileri simülasyondur. Simülatör bir kutu veritabanında yoksa onu geçici koordinatıyla ekler. Var olan kutunun konumuna dokunmaz, yani `PUT /kutular/{kutu_id}` ile yapılan değişiklik korunur.
+`kutu2`–`kutu10` sanal kutulardır (`gercek = 0`), verileri simülasyondur. Simülatör bir kutu veritabanında yoksa onu `simulator.py`'deki koordinatıyla ekler. Var olan kutunun konumuna dokunmaz, yani `PUT /kutular/{kutu_id}` ile yapılan değişiklik korunur.
 
 **Geçmiş veri** (son 14 günün saatlik verisi, veritabanına doğrudan yazılır):
 

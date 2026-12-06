@@ -35,9 +35,9 @@ from db import (
     tablolari_olustur,
 )
 
-# GEÇİCİ koordinatlar: kampüs sınırı içinde, yol kenarında (en yakın yola ~6 m),
-# kutular (kutu1 dahil) birbirinden en az ~107 m uzakta. Ekip gerçek noktalara karar verince
-# PUT /kutular/{kutu_id} ile güncellenecek. Buradaki değerler sadece kutu veritabanında yoksa yazılır;
+# Koordinatlar kesin (Oğuz onayladı): kampüs sınırı içinde, yol kenarında (en yakın yola ~6 m),
+# kutular (kutu1 dahil) birbirinden en az ~107 m uzakta. Değişirse PUT /kutular/{kutu_id} kullanılır.
+# Buradaki değerler sadece kutu veritabanında yoksa yazılır;
 # API'den değiştirilmiş konumun üzerine yazılmaz.
 # (kutu_id, enlem, boylam, temel dolma hızı: saatte yüzde puan)
 SANAL_KUTULAR = [

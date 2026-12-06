@@ -56,7 +56,6 @@ Bu dosya, Claude Code için proje bağlamıdır. Önceki sohbetin özeti; API'yi
 ## 4. Açık kararlar (ekiple konuşulacak)
 - ESP32 veriyi API'ye nasıl gönderecek: doğrudan HTTP POST mu, MQTT mi? (HTTP daha basit, MQTT afişteki IoT ağına daha uygun.)
 - "Taşma" tanımı: öneri doluluk %100. Ekip karar verecek.
-- Kutu koordinatları: şu an **geçici** (kampüs içinde, yol kenarında). Oğuz kontrol edecek.
 
 ## 5. Teknik mimari
 ESP32 + ultrasonik sensör (HC-SR04) → Wi-Fi → (MQTT broker veya doğrudan HTTP) → Python backend → SQLite → REST API → web/mobil panel.
@@ -86,14 +85,14 @@ Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
 
 ## 7. Şu anki durum
 - **Aşama 1 tamamlandı ve test edildi:** `venv` (Python 3.13), `fastapi` + `uvicorn` kuruldu (`requirements.txt`). Dosyalar: `ayarlar.py` (`ESIK = 70`), `main.py` (`GET /` → `{"durum": "çalışıyor"}`), `db.py` / `simulator.py` / `rota.py` (boş iskelet), `.gitignore` (`venv/`, `atik.db`, `__pycache__/`). `GET /` ve `/docs` 200 döndü. Git deposu kuruldu ve commitlendi.
-- **Aşama 2 tamamlandı ve test edildi:** `ayarlar.py`'ye `DB_YOLU`, `DEPO_ENLEM`, `DEPO_BOYLAM` eklendi. `db.py`: `baglanti()` (foreign_keys açık) ve `tablolari_olustur()` (`kutu`, `olcum` tabloları + `kutu1` kaydı, tekrar çalışınca kayıt çoğalmaz). CHECK kısıtları: doluluk 0–100, gercek 0/1; `olcum.kutu_id` yabancı anahtar. `main.py` açılışta tabloları oluşturur. Depo ve `kutu1` koordinatları **geçici**, Oğuz haritada kontrol edecek.
+- **Aşama 2 tamamlandı ve test edildi:** `ayarlar.py`'ye `DB_YOLU`, `DEPO_ENLEM`, `DEPO_BOYLAM` eklendi. `db.py`: `baglanti()` (foreign_keys açık) ve `tablolari_olustur()` (`kutu`, `olcum` tabloları + `kutu1` kaydı, tekrar çalışınca kayıt çoğalmaz). CHECK kısıtları: doluluk 0–100, gercek 0/1; `olcum.kutu_id` yabancı anahtar. `main.py` açılışta tabloları oluşturur. (Depo ve `kutu1`'in o zamanki koordinatları 7a'da değişti; depo yerine kapılar geldi.)
 - **Aşama 3 tamamlandı ve test edildi:** `POST /olcum` (gövde: `kutu_id`, `doluluk`) → 201 ve kaydedilen ölçüm. Pydantic ile doluluk 0–100 kontrolü (aralık dışı / sayı değil / eksik alan → 422), olmayan kutu → 404 "Kutu bulunamadı". `zaman` sunucu yazar (yerel saat, ISO, saniye); gövdede gelen `zaman` yok sayılır. `db.py`'ye `kutu_var_mi()` ve `olcum_ekle()` eklendi. Test ölçümleri silindi.
 - Not: API doluluk yüzdesi alıyor; mesafe (cm) → yüzde dönüşümünü ESP32 tarafı yapacak (prototip ekibine iletilecek).
 - **Aşama 4 tamamlandı ve test edildi:** `GET /kutular` (her kutu + son ölçümün `doluluk`/`zaman` + `durum`) ve `GET /uyarilar` (sadece "toplanmalı" kutular). Son ölçüm **zamana göre** bulunur, eşitlikte `id`'ye bakılır (simülatör geçmiş tarihli veri yazabilir). Bunun için `db.py`'ye `kutulari_son_olcumle_getir()` eklendi (ROW_NUMBER, LEFT JOIN). Durum hesabı tek yerde: yeni `durum.py` → `durum_hesapla()` (≥ `ESIK` → "toplanmalı", altı → "normal", ölçüm yok → "veri yok") ve `kutulari_durumla_getir()`. `/kutular`, `/uyarilar` ve ileride rota bunu kullanacak. Testler: ölçüm yok, %50, tam %70, çoklu ölçüm, geçmiş tarihli kayıt, aynı zamanlı kayıt. Hepsi geçti.
 - Not: `zaman` ISO metni olarak sıralanıyor. Simülatör de aynı formatı (`YYYY-MM-DDTHH:MM:SS`) kullanmalı.
 - `kutu1`'in 14 deneme ölçümü Oğuz'un isteğiyle silindi. `kutu1` şu an "veri yok" durumunda.
 - **Aşama 5 tamamlandı ve test edildi.** Verilen kararlar:
-  - 9 sanal kutu (`kutu2`–`kutu10`, "Sanal Kutu N", tür "genel", `gercek = 0`). Koordinatlar **GEÇİCİ**: depo çevresinde, kutular (kutu1 dahil) birbirinden 100–399 m uzakta.
+  - 9 sanal kutu (`kutu2`–`kutu10`, "Sanal Kutu N", tür "genel", `gercek = 0`). (O zamanki koordinatlar kampüs dışındaydı; 7a'da kampüs içine taşındı.)
   - `ayarlar.py`'ye eklenenler: `TASMA = 100`, `TOPLAMA_DUSUSU = 50` (toplama = art arda iki ölçüm arasında en az 50 puan düşüş; ayrı tablo yok), `TOPLAMA_SAATLERI = (8, 16)`.
   - Günde iki tur (08:00 ve 16:00). Turda doluluğu ≥ `ESIK` olan kutular %0–5'e iner; boşaltma ölçümü geçmiş modda tur saatinden 10 dk sonra, canlı modda aynı zaman damgasıyla yazılır. Turlar arasında kutu %100'e ulaşırsa taşar ve 100'de kalır.
   - Dolma hızı: her kutunun temel hızı farklı (saatte 1,5–6 puan) × saat katsayısı (gece 0,1, öğlen 2,0) × hafta sonu 0,4 × rastgele sapma (0,7–1,3).
@@ -180,11 +179,11 @@ Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
     - Sınır/yol dosyası yok ya da bozuksa konum kullanan uç noktalar 503 döner, diğerleri çalışır.
   - Açılışta ve dosya değişince kurallara uymayan kutu/kapı için terminale "Konum uyarısı" yazılır.
   - Simülatör artık kutuyu sadece yoksa ekler; API'den değiştirilen konumun üzerine yazmaz.
-  - Kutular kampüs içine taşındı (**GEÇİCİ**, `PUT` ile; ölçümler korundu): yol kenarında (~6 m), en kısa kutu arası 107 m (kutu5–kutu10). Kutu → en yakın yol: kutu1 Yol 23, kutu2 Yol 15, kutu3 Yol 19, kutu4 Yol 11, kutu5 Yol 15, kutu6 Yol 15, kutu7 Yol 4, kutu8 Yol 19, kutu9 Yol 5, kutu10 Yol 31.
+  - Kutular kampüs içine taşındı (`PUT` ile; ölçümler korundu). **Koordinatlar kesin, Oğuz onayladı**: yol kenarında (~6 m), en kısa kutu arası 107 m (kutu5–kutu10). Kutu → en yakın yol: kutu1 Yol 23, kutu2 Yol 15, kutu3 Yol 19, kutu4 Yol 11, kutu5 Yol 15, kutu6 Yol 15, kutu7 Yol 4, kutu8 Yol 19, kutu9 Yol 5, kutu10 Yol 31.
   - Testler: 21 uç nokta testi (geçerli/409/422 sınır dışı/422 yola uzak/yol üstü ama sınır dışı/biçim hataları/404/kapı muafiyeti), dosya yeniden okuma, bozuk/eksik dosya (503) ve geri dönüş, `yol_no` tekrarı, sınırın tam üstündeki nokta (içeride), sıfırdan veritabanı, simülatörün konumu korumaması. Hepsi geçti.
   - README API Referansı'na konum kuralları, 409/503 ve 5 yeni uç nokta eklendi.
 - Yol dosyası analizi (7b için): 1 m eşikte ağ tek parça. 26 "kesişme" aslında uçların 0,1–1,4 m taşması. Çıkmaz uçlar gerçek (Yol 32: ağaçlar var). Yol 1, 2 ve 12'nin 83 m'si sınır dışında (kapılara giden kısım), kesilmeyecek.
-- Sıradaki iş: Oğuz kutu koordinatlarını kontrol edecek, sonra 7b (yol ağı).
+- Sıradaki iş: 7b (yol ağı).
 
 ## 8. Benimle çalışma tercihlerim
 - Türkçe, samimi konuş. Cevaplar kısa-orta uzunlukta olsun, çok uzun olmasın (ayrıntı istersem söylerim).

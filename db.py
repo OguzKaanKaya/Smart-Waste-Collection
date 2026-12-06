@@ -43,7 +43,7 @@ def tablolari_olustur():
             )
         """)
         # Prototipteki tek gerçek kutu.
-        # GEÇİCİ koordinat: kampüs içinde, yol kenarında; ekip karar verince PUT /kutular/kutu1 ile güncellenecek.
+        # Koordinat kesin (Oğuz onayladı): kampüs içinde, Yol 23 kenarında. Değişirse PUT /kutular/kutu1.
         con.execute("""
             INSERT OR IGNORE INTO kutu (kutu_id, ad, tur, enlem, boylam, gercek)
             VALUES ('kutu1', 'Kutu 1', 'genel', 40.951911, 29.390627, 1)
