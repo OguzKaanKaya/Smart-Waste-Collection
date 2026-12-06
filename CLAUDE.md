@@ -128,7 +128,32 @@ Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
     - `--hiz 1`'de gerçek zaman etiketi gösteriliyor. Girdi kapalıyken (EOF) çökme yok.
   - Veritabanında şu an 14 günlük temiz sanal geçmiş var, `kutu1`'de ölçüm yok.
 - `/kutular` numara sırasıyla sıralanıyor (`kutu1`, `kutu2`, …, `kutu10`).
-- Sıradaki iş: Aşama 6 (geçmiş ve analiz: `GET /kutular/{id}/gecmis`, saatlik ve günlük ortalama doluluk).
+- **Aşama 6 tamamlandı ve test edildi.** Uç noktalar:
+  - `GET /kutular/{kutu_id}/gecmis?baslangic=&bitis=`:
+    - Varsayılan son 24 saat. Ölçümler zaman, eşitlikte id sırasıyla döner.
+    - Olmayan kutu → 404. `baslangic > bitis` → 422.
+    - Saat dilimli tarih (`Z`) yerel saate çevrilir.
+  - `GET /analiz/saatlik` ve `GET /analiz/gunluk`:
+    - Parametreler: `tur=seri|profil` (varsayılan `profil`), `kutu_id`, `gun` (varsayılan 14, 1–365).
+    - Profil: saatlikte günün her saati (0–23), günlükte haftanın her günü (Pzt–Paz). Seri: her takvim saati veya tarihi.
+    - Her satırda `ortalama_doluluk`, `ortalama_dolum_hizi` (puan/saat) ve `kutu_sayisi` var.
+  - `GET /analiz/dolum-hizi?gun=14`: Kutuları ortalama dolum hızına göre sıralar (en hızlı önce, verisi olmayanlar sonda, `sira` alanıyla).
+- Hesaplar `analiz.py`'de (Aşama 8'deki rapor da bunu kullanacak). `db.py`'ye `olcumleri_getir()` eklendi.
+  - Ortalama doluluk: Önce her kutunun kendi ortalaması, sonra kutular arasında ortalama.
+  - Dolum hızı: Kutu bazında toplam artış / toplam süre, sonra kutular arasında ortalama. Ölçüm çifti, ilk ölçümün saatine yazılır.
+  - Dolum hızında hesaba katılmayan çiftler:
+    - Toplama (≥ `TOPLAMA_DUSUSU` düşüş).
+    - İlk ölçüm `TASMA` ise. Taşma dönemlerinde hız biraz düşük çıkar, raporda belirtilmeli.
+    - 2 saatten uzun aralık (`MAKS_OLCUM_ARALIGI`, veri kesintisi).
+    - Süresi sıfır olan çiftler.
+- Testler:
+  - El hesaplı küçük veri setiyle tüm ortalamalar, filtreler ve hariç tutma kuralları doğrulandı.
+  - 14 günlük simülasyon verisinde örüntü net:
+    - Saatlik dolum hızı gece 0,3, sabah ~2,4, öğlen ~5,8, akşam ~1,5.
+    - Günlük dolum hızı hafta içi ~2,7, hafta sonu ~1,1.
+    - Dolum hızı sıralaması simülatördeki temel hızlarla aynı (en hızlı kutu10, en yavaş kutu2).
+  - Ortalama doluluk tur saatlerinden sonra düşüyor (09:00 ve 17:00 en düşük). Bu yüzden örüntüyü dolum hızı daha iyi gösteriyor.
+- Sıradaki iş: Aşama 7 (rota: `GET /rota`, Haversine, en yakın komşu + OR-Tools, sabit rota karşılaştırması).
 
 ## 8. Benimle çalışma tercihlerim
 - Türkçe, samimi konuş. Cevaplar kısa-orta uzunlukta olsun, çok uzun olmasın (ayrıntı istersem söylerim).

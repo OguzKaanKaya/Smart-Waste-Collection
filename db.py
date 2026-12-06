@@ -71,6 +71,23 @@ def kutulari_son_olcumle_getir():
     return [dict(s) for s in satirlar]
 
 
+def olcumleri_getir(baslangic, bitis=None, kutu_id=None):
+    # baslangic–bitis (ISO metin, ikisi de dahil) arasındaki ölçümler; kutu_id verilirse sadece o kutu.
+    # Sıra: kutu, sonra zaman, eşitlikte id (son ölçüm mantığıyla aynı).
+    sorgu = "SELECT id, kutu_id, doluluk, zaman FROM olcum WHERE zaman >= ?"
+    parametreler = [baslangic]
+    if bitis is not None:
+        sorgu += " AND zaman <= ?"
+        parametreler.append(bitis)
+    if kutu_id is not None:
+        sorgu += " AND kutu_id = ?"
+        parametreler.append(kutu_id)
+    sorgu += " ORDER BY kutu_id, zaman, id"
+    with closing(baglanti()) as con:
+        satirlar = con.execute(sorgu, parametreler).fetchall()
+    return [dict(s) for s in satirlar]
+
+
 def kutu_ekle_veya_guncelle(kutu_id, ad, tur, enlem, boylam, gercek):
     # Kutu yoksa eklenir, varsa bilgileri güncellenir (geçici koordinatlar değişince tekrar çalıştırmak yeter).
     with closing(baglanti()) as con, con:
