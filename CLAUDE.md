@@ -183,7 +183,28 @@ Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
   - Testler: 21 uç nokta testi (geçerli/409/422 sınır dışı/422 yola uzak/yol üstü ama sınır dışı/biçim hataları/404/kapı muafiyeti), dosya yeniden okuma, bozuk/eksik dosya (503) ve geri dönüş, `yol_no` tekrarı, sınırın tam üstündeki nokta (içeride), sıfırdan veritabanı, simülatörün konumu korumaması. Hepsi geçti.
   - README API Referansı'na konum kuralları, 409/503 ve 5 yeni uç nokta eklendi.
 - Yol dosyası analizi (7b için): 1 m eşikte ağ tek parça. 26 "kesişme" aslında uçların 0,1–1,4 m taşması. Çıkmaz uçlar gerçek (Yol 32: ağaçlar var). Yol 1, 2 ve 12'nin 83 m'si sınır dışında (kapılara giden kısım), kesilmeyecek.
-- Sıradaki iş: 7b (yol ağı).
+- **Aşama 7b tamamlandı ve test edildi (yol ağı):**
+  - Yeni `yol_agi.py` (networkx). Ağ `kampus_yollari.geojson`'dan kurulur, dosya değişince yeniden kurulur. Gerçek ağ: 214 düğüm, 248 kenar, tek parça, kurulum ~20 ms.
+  - Kurulum kuralları:
+    - Ardışık iki köşe arası bir kenar. Uzunluk metre, süre = uzunluk / `ARAC_HIZI_KMSA` (20). Bütün yollar çift yönlü.
+    - Uç başka bir yola `UC_BAGLAMA_ESIGI_M` (3 m) içindeyse o yol bölünüp bağlanır. Gerçek ağda 54 bağlantı, toplam 19,4 m, en uzunu 1,27 m.
+    - Ortadan, ortak köşe olmadan kesişen yollar bağlanmaz, uyarı verilir. Gerçek ağda yok.
+  - `konum.py`: `metreye` (public), `dereceye`, `yol_verisi` eklendi. Yollar artık tek parça `LineString` olmalı.
+  - `matris(noktalar)`, 7c için:
+    - Her nokta çifti için en kısa süreli yol (Dijkstra). Dönenler: `sure_sn`, `mesafe_m`, `cizgi` (`[enlem, boylam]` listesi) ve `kus_ucusu` matrisleri, her nokta için `yol_no` ve `yola_uzaklik_m`.
+    - Nokta en yakın yoldaki izdüşümüne bağlanır, kutu–yol arası süreye eklenmez.
+    - Yol dosyası okunamazsa bütün matris kuş uçuşu (`yontem: "kus_ucusu"`, `uyari`). Yol yoksa sadece o ayak kuş uçuşu.
+    - 12 nokta ~35 ms.
+  - `GET /yol-agi`: yol sayısı, toplam uzunluk (3504,4 m), hız, bağlı parça sayısı, kapı başına ulaşılamayan yollar, uyarılar, yollar (`[enlem, boylam]` çizgileri).
+  - Açılışta ve dosya değişince terminale "Yol ağı uyarısı" yazılır (bağlanmamış kesişme, "Yol 33 ulaşılamıyor (başlangıç: Kapı A)").
+  - Testler, hepsi geçti:
+    - El hesaplı küçük ağ: 1 m boşluk bağlandı, ortadan kesişme bağlanmadı ve uyarıldı, kopuk yol uyarıldı, ulaşılamayan noktaya kuş uçuşu kullanıldı, aynı kenarda iki nokta.
+    - Gerçek ağ (2 kapı ve 10 kutu): matris simetrik, süre = mesafe / hız, üçgen eşitsizliği sağlanıyor, kuş uçuşundan kısa yol yok. Çizgi yolların üstünde (en fazla 0,37 m sapma, bağlantı boşlukları), çizgi uzunluğu mesafeye eşit. Bağımsız bir Dijkstra ile aynı sonuç.
+    - API: `/yol-agi`, dosyaya kopuk ve kesişen yol eklenince uyarılar, bozuk dosyada 503 ve kuş uçuşuna dönüş, geri yükleme.
+  - Gözlem: yol mesafesi kuş uçuşunun ortalama 1,68 katı. En uç durum kutu4–kutu8: kuş uçuşu ~150 m, yol 868 m (oran 5,8). Kutu4 Yol 11'de, kutu8 Yol 19'da; aralarında doğrudan bağlantı yok. Oğuz'a soruldu.
+  - README: koordinat sırası tablosu (API alanları ve çizgiler `[enlem, boylam]`, GeoJSON `[boylam, enlem]`) ve `GET /yol-agi` eklendi.
+  - Raporda belirtilecek sınırlamalar: kavşakta yavaşlama ve geri dönüş manevrası hesaba katılmıyor, hız her yolda aynı.
+- Sıradaki iş: 7c (rota: OR-Tools, en yakın komşu, iki kapıdan kısa olanı, verimlilik karşılaştırması).
 
 ## 8. Benimle çalışma tercihlerim
 - Türkçe, samimi konuş. Cevaplar kısa-orta uzunlukta olsun, çok uzun olmasın (ayrıntı istersem söylerim).

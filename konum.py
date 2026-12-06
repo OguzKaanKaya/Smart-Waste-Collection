@@ -54,11 +54,22 @@ def _oku(yol, cozumle):
     return veri
 
 
-def _metreye(geometri, enlem0):
+def _katsayilar(enlem0):
+    # 1 derece boylam ve 1 derece enlem kaç metre (enlem0 civarında)
+    return (math.radians(1) * DUNYA_YARICAPI_M * math.cos(math.radians(enlem0)),
+            math.radians(1) * DUNYA_YARICAPI_M)
+
+
+def metreye(geometri, enlem0):
     # [boylam, enlem] derece -> [x, y] metre
-    kx = math.radians(1) * DUNYA_YARICAPI_M * math.cos(math.radians(enlem0))
-    ky = math.radians(1) * DUNYA_YARICAPI_M
+    kx, ky = _katsayilar(enlem0)
     return shapely.transform(geometri, lambda k: k * [kx, ky])
+
+
+def dereceye(x, y, enlem0):
+    # metreye'nin tersi: [x, y] metre -> (enlem, boylam) derece
+    kx, ky = _katsayilar(enlem0)
+    return y / ky, x / kx
 
 
 def _siniri_cozumle(veri):
@@ -75,8 +86,8 @@ def _yollari_cozumle(veri):
     yollar = []
     for f in veri["features"]:
         cizgi = shape(f["geometry"])
-        if cizgi.geom_type not in ("LineString", "MultiLineString"):
-            raise ValueError(f"çizgi olmayan geometri: {cizgi.geom_type}")
+        if cizgi.geom_type != "LineString":
+            raise ValueError(f"her yol tek parça çizgi (LineString) olmalı, gelen: {cizgi.geom_type}")
         no = int(f["properties"]["yol_no"])
         yollar.append({"yol_no": no, "ad": f["properties"].get("ad") or f"Yol {no}", "cizgi": cizgi})
     if not yollar:
@@ -88,7 +99,7 @@ def _yollari_cozumle(veri):
     _, guney, _, kuzey = shapely.union_all([y["cizgi"] for y in yollar]).bounds
     enlem0 = (guney + kuzey) / 2
     for y in yollar:
-        y["cizgi_m"] = _metreye(y["cizgi"], enlem0)
+        y["cizgi_m"] = metreye(y["cizgi"], enlem0)
     return {"yollar": yollar, "enlem0": enlem0}
 
 
@@ -98,6 +109,11 @@ def _sinir():
 
 def _yol_agi():
     return _oku(YOL_DOSYASI, _yollari_cozumle)
+
+
+def yol_verisi():
+    # Okunmuş yol dosyası: {"yollar": [{yol_no, ad, cizgi, cizgi_m}], "enlem0"}. Dosya değişince yeni nesne döner.
+    return _yol_agi()
 
 
 def sinir_geojson():
@@ -110,7 +126,7 @@ def kampus_icinde(enlem, boylam):
 
 def en_yakin_yol(enlem, boylam):
     ag = _yol_agi()
-    nokta = _metreye(Point(boylam, enlem), ag["enlem0"])
+    nokta = metreye(Point(boylam, enlem), ag["enlem0"])
     yol, mesafe = min(((y, y["cizgi_m"].distance(nokta)) for y in ag["yollar"]), key=lambda t: t[1])
     return {"yol_no": yol["yol_no"], "ad": yol["ad"], "mesafe_m": round(mesafe, 1)}
 

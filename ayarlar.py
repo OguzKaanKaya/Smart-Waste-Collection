@@ -32,6 +32,14 @@ KUTU_YOL_MAKS_UZAKLIK_M = 30
 # Kapı yol ağının üzerinde olmalı: en yakın yola en fazla bu kadar uzak olabilir (metre).
 KAPI_YOL_MAKS_UZAKLIK_M = 3
 
+# Yol ağı: bir yolun ucu başka bir yola bu kadar (metre) yakınsa iki yol bağlı sayılır
+# (geojson.io'da çizilen uçlar diğer yolun tam üstüne oturmayabiliyor).
+UC_BAGLAMA_ESIGI_M = 3
+
+# Toplama aracının ortalama hızı (km/sa). Süre = uzunluk / hız. Yol dosyasında hız bilgisi yok,
+# bu yüzden şimdilik en kısa süreli yol = en kısa yol. Kuş uçuşu yedeğinde de bu hız kullanılır.
+ARAC_HIZI_KMSA = 20
+
 # Kampüs kapıları (toplama aracı bir kapıdan girer, aynı kapıdan çıkar; "depo" yerine).
 # Bu değerler sadece ilk kurulumda veritabanına yazılır; sonra PUT /kapilar/{kapi_id} ile değişir.
 # (kapi_id, ad, enlem, boylam)

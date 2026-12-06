@@ -39,7 +39,18 @@ Not: Tam %70 de `toplanmalı` sayılır.
 - **Kutu** konumu kampüs sınırının içinde (sınırın tam üstü içeride sayılır) ve en yakın yola en fazla **30 m** uzakta olmalı.
 - **Kapılar:** Toplama aracı kapıdan girer, kutuları toplar, aynı kapıdan çıkar (depo yerine). İki kapı var: `kapiA` ve `kapiB`. Kapılar sınır kontrolünden muaf, ama yol ağının üzerinde olmalı (en yakın yola en fazla **3 m**).
 - İki dosya değişince API yeniden başlatmadan yeni hâli kullanılır. API açılırken ve dosya değişince, kurallara uymayan kayıtlı kutu ve kapılar için terminale uyarı yazılır.
-- Koordinatlar ondalık derece: `enlem` (örneğin `40.95`) ve `boylam` (örneğin `29.39`). GeoJSON dosyalarında sıra tersidir: `[boylam, enlem]`.
+
+**Koordinat sırası (dikkat, iki farklı sıra var):**
+
+Koordinatlar ondalık derecedir: `enlem` 40.95 civarında, `boylam` 29.39 civarında.
+
+| Nerede | Sıra | Örnek |
+|---|---|---|
+| API'nin kendi alanları (`enlem`, `boylam`) | Adlı alanlar | `{"enlem": 40.951631, "boylam": 29.393178}` |
+| API'nin döndürdüğü çizgiler (`GET /yol-agi` ve rota çizgileri) | **`[enlem, boylam]`** | `[40.951631, 29.393178]` |
+| GeoJSON: `GET /kampus-siniri`, `kampus_siniri.geojson`, `kampus_yollari.geojson` | **`[boylam, enlem]`** | `[29.393178, 40.951631]` |
+
+GeoJSON standardı `[boylam, enlem]` sırasını kullanır; dosyalar geojson.io ile düzenlenebilsin diye o sıra korunur. API'nin kendi çizgileri ise Leaflet gibi harita kütüphanelerinin beklediği `[enlem, boylam]` sırasıyla döner. Harita kütüphanesine GeoJSON veriyorsan GeoJSON katmanı olarak ver (sırayı kütüphane çözer). Çizgi veriyorsan `[enlem, boylam]` listesini doğrudan kullanabilirsin. İkisini karıştırırsan noktalar haritada yanlış yere (Suudi Arabistan civarına) düşer.
 
 **Zaman:**
 - Format: `YYYY-MM-DDTHH:MM:SS`, örneğin `2026-12-06T18:00:00`. Yerel saat, saat dilimi bilgisi yok.
@@ -57,7 +68,7 @@ Not: Tam %70 de `toplanmalı` sayılır.
 
 **Hata cevapları:**
 - `404`, `409` ve `422` (bizim kontrolümüz): `{"detail": "açıklama"}`
-- `503`: Kampüs sınırı veya yol dosyası yok ya da bozuk. Sadece konum kullanan uç noktalarda (kutu ekleme/taşıma, kapılar, kampüs sınırı) döner, örneğin `{"detail":"Konum verisi kullanılamıyor: kampus_siniri.geojson bulunamadı"}`.
+- `503`: Kampüs sınırı veya yol dosyası yok ya da bozuk. Sadece konum kullanan uç noktalarda (kutu ekleme/taşıma, kapılar, kampüs sınırı, yol ağı) döner, örneğin `{"detail":"Konum verisi kullanılamıyor: kampus_siniri.geojson bulunamadı"}`.
 - `422` (parametre veya gövde biçimi hatalı): `detail` bir listedir. Her elemanda hatalı alanın yeri (`loc`) ve mesajı (`msg`) bulunur. Örnek:
 
 ```json
@@ -460,6 +471,43 @@ Kampüs sınırını haritada çizmek için `kampus_siniri.geojson` dosyasını 
 ```
 
 **Hata kodları:** `503` (sınır dosyası okunamıyor).
+
+---
+
+### GET /yol-agi
+
+Kampüs yol ağını ve özetini döner. Panel yolları haritada çizmek için kullanır. Yollar `kampus_yollari.geojson`'dan gelir, ama çizgiler **`[enlem, boylam]`** sırasındadır (bkz. Koordinat sırası).
+
+Yol ağı hakkında:
+- Bütün yollar çift yönlü. Araç hızı 20 km/sa (süre = uzunluk / hız).
+- Bir yolun ucu başka bir yola 3 m'den yakınsa iki yol bağlı sayılır.
+- İki yol ortak köşe olmadan, uçlarından uzakta kesişiyorsa bağlı **sayılmaz** (köprü veya alt geçit olabilir) ve `uyarilar`'a yazılır.
+- Kutular ve kapılar en yakın yol üzerindeki noktaya bağlanır. Kutu ile yol arasındaki mesafe araç süresine eklenmez.
+
+**Parametreler:** Yok.
+
+**Örnek istek:** `GET http://127.0.0.1:8000/yol-agi`
+
+**Örnek cevap (200):** 32 yoldan 1'i, çizgisinin 2 köşesiyle gösteriliyor.
+
+```json
+{"yol_sayisi":32,"toplam_uzunluk_m":3504.4,"arac_hizi_kmsa":20,"bagli_parca_sayisi":1,
+ "ulasilamayan_yollar":{"kapiA":[],"kapiB":[]},"uyarilar":[],
+ "yollar":[{"yol_no":1,"ad":"Yol 1","uzunluk_m":36.3,"cizgi":[[40.951631,29.393178],[40.951717,29.393068]]}]}
+```
+
+| Alan | Anlamı |
+|---|---|
+| `yol_sayisi`, `toplam_uzunluk_m` | Dosyadaki yol sayısı ve toplam uzunluk (metre) |
+| `arac_hizi_kmsa` | Süre hesabında kullanılan hız |
+| `bagli_parca_sayisi` | Ağ kaç kopuk parçadan oluşuyor. `1` ise her yol birbirine bağlı. |
+| `ulasilamayan_yollar` | Her kapı için o kapıdan ulaşılamayan yol numaraları. Boş liste: her yola ulaşılıyor. |
+| `uyarilar` | Bağlanmamış kesişmeler (yollar numarasıyla) |
+| `yollar` | Her yolun numarası, adı, uzunluğu ve çizgisi (`[enlem, boylam]` listesi) |
+
+Aynı uyarılar API açılırken ve yol dosyası değişince terminale de yazılır (örneğin `Yol ağı uyarısı: Yol 33 ulaşılamıyor (başlangıç: Kapı A)`).
+
+**Hata kodları:** `503` (yol dosyası okunamıyor).
 
 ---
 

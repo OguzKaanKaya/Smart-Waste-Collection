@@ -22,6 +22,7 @@ from db import (
     tablolari_olustur,
 )
 from durum import TOPLANMALI, kutulari_durumla_getir
+from yol_agi import ag_ozeti, ag_uyarilari
 from konum import (
     KonumVerisiHatasi,
     degisince,
@@ -40,14 +41,19 @@ logger = logging.getLogger("uvicorn.error")
 
 
 def konum_uyarilarini_yaz():
-    # Açılışta ve sınır/yol dosyası değişince: kayıtlı kutu ve kapı konumları hâlâ uygun mu?
+    # Açılışta ve sınır/yol dosyası değişince: kayıtlı kutu ve kapı konumları hâlâ uygun mu,
+    # yol ağında kopukluk veya bağlanmamış kesişme var mı?
+    kapilar = kapilari_getir()
     try:
-        uyarilar = konum_uyarilari(kutulari_son_olcumle_getir(), kapilari_getir())
+        uyarilar = konum_uyarilari(kutulari_son_olcumle_getir(), kapilar)
+        ag_uyarilar = ag_uyarilari(kapilar)
     except KonumVerisiHatasi as hata:
         logger.warning("Konum kontrolü yapılamadı: %s", hata)
         return
     for uyari in uyarilar:
         logger.warning("Konum uyarısı: %s", uyari)
+    for uyari in ag_uyarilar:
+        logger.warning("Yol ağı uyarısı: %s", uyari)
 
 
 @asynccontextmanager
@@ -160,6 +166,12 @@ def kapi_konum_ucu(kapi_id: str, giris: KonumGiris):
 def kampus_siniri():
     # Sınır dosyası olduğu gibi (GeoJSON; koordinat sırası [boylam, enlem]).
     return sinir_geojson()
+
+
+@app.get("/yol-agi")
+def yol_agi_ucu():
+    # Yollar ([enlem, boylam] çizgileri) ve ağ özeti: bağlı parça sayısı, kapılardan ulaşılamayan yollar, uyarılar.
+    return ag_ozeti(kapilari_getir())
 
 
 @app.get("/uyarilar")
