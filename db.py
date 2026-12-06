@@ -42,6 +42,14 @@ def tablolari_olustur():
                 boylam  REAL NOT NULL
             )
         """)
+        # API'nin çalıştığı aralıklar (sistem çalışma süresi): açılışta yeni satır, sonra "son" düzenli güncellenir.
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS calisma (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                baslangic  TEXT NOT NULL,
+                son        TEXT NOT NULL
+            )
+        """)
         # Prototipteki tek gerçek kutu.
         # Koordinat kesin (Oğuz onayladı): kampüs içinde, Yol 23 kenarında. Değişirse PUT /kutular/kutu1.
         con.execute("""
@@ -128,6 +136,31 @@ def kutu_konum_guncelle(kutu_id, enlem, boylam):
             "UPDATE kutu SET enlem = ?, boylam = ? WHERE kutu_id = ?", (enlem, boylam, kutu_id)
         )
     return imlec.rowcount == 1
+
+
+def ilk_olcum_zamani(kutu_id):
+    # Kutunun ilk ölçümünün zamanı (ISO metin); ölçüm yoksa None.
+    with closing(baglanti()) as con:
+        satir = con.execute("SELECT MIN(zaman) FROM olcum WHERE kutu_id = ?", (kutu_id,)).fetchone()
+    return satir[0]
+
+
+def calisma_baslat(zaman):
+    # API açıldı: yeni çalışma aralığı. Dönüş: satır id.
+    with closing(baglanti()) as con, con:
+        imlec = con.execute("INSERT INTO calisma (baslangic, son) VALUES (?, ?)", (zaman, zaman))
+    return imlec.lastrowid
+
+
+def calisma_guncelle(kayit_id, zaman):
+    with closing(baglanti()) as con, con:
+        con.execute("UPDATE calisma SET son = ? WHERE id = ?", (zaman, kayit_id))
+
+
+def calisma_kayitlari():
+    with closing(baglanti()) as con:
+        satirlar = con.execute("SELECT id, baslangic, son FROM calisma ORDER BY baslangic, id").fetchall()
+    return [dict(s) for s in satirlar]
 
 
 def kapilari_getir():

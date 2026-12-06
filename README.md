@@ -546,14 +546,14 @@ Nasıl hesaplanır:
    "sadece_toplanmali":{"kapi_id":"kapiA","kutu_sayisi":1,"toplam_sure_sn":155.9,"toplam_mesafe_m":866.4,"sira":["kutu6"]},
    "numara_sirasi":{"kapi_id":"kapiA","kutu_sayisi":10,"toplam_sure_sn":1059.3,"toplam_mesafe_m":5885.1,"sira":["kutu1","kutu2","kutu3","kutu4","kutu5","kutu6","kutu7","kutu8","kutu9","kutu10"]},
    "sure_verimliligi_yuzde":66.0,"mesafe_verimliligi_yuzde":66.0,"hedefe_ulasildi":true,
-   "not":"O anki doluluğa göre hesaplanır. Tüm kutular rotasına 'veri yok' kutular da dahildir."}}
+   "not":"O anki doluluğa göre hesaplanır. Tüm kutular rotasına 'veri yok' kutular da dahildir. Toplanacak kutu yoksa verimlilik null (tur gerekmiyor)."}}
 ```
 
 | Alan | Anlamı |
 |---|---|
 | `yontem` | `yol_agi` (gerçek yollar) ya da `kus_ucusu` (yol dosyası okunamadı) |
 | `uyarilar` | Kuş uçuşu kullanılan ayaklar vb. Sorun yoksa boş liste. |
-| `mesaj` | Toplanacak kutu yoksa `"Toplanacak kutu yok"` (o zaman `duraklar`, `ayaklar`, `cizgi` boş), yoksa `null` |
+| `mesaj` | Toplanacak kutu yoksa `"Toplanacak kutu yok, tur gerekmiyor"` (o zaman `duraklar`, `ayaklar`, `cizgi` boş), yoksa `null` |
 | `kapi` | Aracın girip çıktığı kapı |
 | `toplam_sure_sn`, `toplam_mesafe_m` | Kapıdan çıkıp kapıya dönene kadar |
 | `duraklar` | Toplama sırası. `varis_sure_sn` / `varis_mesafe_m`: kapıdan o kutuya kadar geçen süre ve mesafe. |
@@ -567,9 +567,75 @@ Nasıl hesaplanır:
 - `sadece_toplanmali` (B): asıl rota.
 - `sure_verimliligi_yuzde` = (A − B) / A × 100, süreye göre. `mesafe_verimliligi_yuzde` aynı hesabın mesafeyle yapılanı. `hedefe_ulasildi`: süre verimliliği ≥ %30 mu.
 - `numara_sirasi`: bütün kutular numara sırasıyla (kutu1 → kutu10). Üçüncü bilgi olarak verilir.
-- Verimlilik o anki doluluğa göre hesaplanır. Toplanacak kutu yoksa %100 olur (tur gerekmiyor). Bütün kutular toplanmalıysa %0 olur. 14 günlük ortalama Aşama 8'deki rapora eklenecek.
+- Verimlilik o anki doluluğa göre hesaplanır. Toplanacak kutu yoksa tur gerekmez: verimlilik alanları `null` olur. Bütün kutular toplanmalıysa %0 olur. Dönem ortalaması için `GET /rapor`'a bak.
 
 **Hata kodları:** Yok. Yol dosyası okunamazsa bile 200 döner ve kuş uçuşu kullanılır.
+
+---
+
+### GET /rapor
+
+Dönem raporu: ölçüm ve toplama sayıları, taşma oranı, tur başına rota verimliliği ve sistem çalışma süresi. Çevresel ve ekonomik hesabı diğer ekip üyeleri yapacak; bu uç nokta onlara rakamları sağlar. Sanal kutuların verileri simülasyondur.
+
+**Parametreler:**
+
+| Ad | Zorunlu | Varsayılan | Değer |
+|---|---|---|---|
+| `gun` | Hayır | `14` | Son kaç güne bakılacağı, 1–365 arası tam sayı |
+| `detay` | Hayır | `false` | `true` ise her turun listesi (`turlar.liste`) de döner |
+
+**Nasıl hesaplanır:**
+- **Toplama:** Art arda iki ölçüm arasında en az 50 puanlık düşüş.
+- **Taşma** (hedef ≤ %5):
+  - `kutu_gun_orani_yuzde` **ana rakamdır**. Ölçümü olan (kutu, gün) çiftlerinin yüzde kaçında en az bir ölçüm %100'e ulaştı?
+  - `tasma_suresi_orani_yuzde`: Kutular gözlenen sürenin yüzde kaçında taşmış hâldeydi? 2 saatten uzun ölçüm boşlukları bu hesaba katılmaz.
+- **Turlar:** Veritabanında tur kaydı tutulmuyor. Turlar dönemdeki planlı tur saatlerinden (08:00 ve 16:00) yeniden kurulur.
+  - Her tur için kutunun durumuna, tur anına kadar (o an dahil) gelen son ölçüme bakılarak karar verilir.
+  - Bu son ölçüm tam tur anında yazılmış bir toplama düşüşüyse (turun kendi boşaltması), ondan önceki dolu değer kullanılır.
+  - Toplanmalı kutu olmayan tur **boş tur** sayılır; o turda araç tura çıkmaz.
+  - **Ortalama verimlilik sadece dolu turlardan hesaplanır.** Boş tur sayısı ayrıca verilir.
+  - Her turda A (bütün kutular, "veri yok" olanlar dahil) ve B (sadece toplanmalı kutular) `GET /rota` ile aynı yöntemle hesaplanır.
+  - Kutuların ve yolların **bugünkü** hâli kullanılır, çünkü geçmiş konumlar saklanmıyor.
+- **Toplamlar:**
+  - `optimize`: dolu turların rotalarının toplamı.
+  - `tum_kutular` ve `numara_sirasi`: bugünkü düzende olduğu gibi her planlı turda araç bütün kutulara gitseydi.
+  - Bu rakamlardan yakıt, maliyet ve CO₂ hesaplanabilir.
+- **Çalışma süresi** (hedef ≥ %99):
+  - `api`: API açıkken dakikada bir veritabanına "çalışıyorum" kaydı yazılır. Oran, API'nin açık kaldığı sürenin dönemin uzunluğuna bölünmesidir. Ölçüm ilk kayıttan itibaren başlar. API çökerse en fazla 1 dakika kayıp sayılır.
+  - `veri_surekliligi`: Gerçek kutularda, 60 saniyelik dilimlerin yüzde kaçında en az bir ölçüm geldi? Kutunun ilk ölçümünden itibaren hesaplanır. Bu rakam sensör, ağ ve API'yi birlikte ölçer.
+
+**Örnek istek:** `GET http://127.0.0.1:8000/rapor?detay=true`
+
+**Örnek cevap (200):** 10 kutudan 2'si ve 28 turdan 2'si (biri boş tur) gösteriliyor.
+
+```json
+{"donem":{"gun":14,"baslangic":"2026-11-22T23:42:04","bitis":"2026-12-06T23:42:04"},"not":"Sanal kutuların (gercek = 0) verileri simülasyondur.",
+ "olcumler":{"toplam":3057,"gercek":0,"sanal":3057},
+ "toplamalar":{"toplam":78,"gercek":0,"sanal":78,"tanim":"Art arda iki ölçüm arasında en az 50 puan düşüş"},
+ "tasma":{"kutu_gun_orani_yuzde":8.73,"tasan_kutu_gun":11,"kutu_gun":126,"tasma_suresi_orani_yuzde":0.47,"hedef_yuzde":5,"hedefe_ulasildi":false,"tanim":"Kutu-gün: ölçümü olan (kutu, gün) çiftlerinin yüzde kaçında en az bir ölçüm ≥ %100. Süre: kutuların gözlenen sürenin yüzde kaçında taşmış olduğu."},
+ "kutular":[
+  {"kutu_id":"kutu1","gercek":1,"olcum_sayisi":0,"toplama_sayisi":0,"tasan_kutu_gun":0,"kutu_gun":0,"tasma_suresi_orani_yuzde":null},
+  {"kutu_id":"kutu10","gercek":0,"olcum_sayisi":343,"toplama_sayisi":12,"tasan_kutu_gun":9,"kutu_gun":14,"tasma_suresi_orani_yuzde":3.18}],
+ "turlar":{"tur_saatleri":[8,16],"yontem":"yol_agi","uyarilar":[],"planli_tur_sayisi":28,"dolu_tur_sayisi":26,"bos_tur_sayisi":2,"ortalama_toplanan_kutu":3.0,"ortalama_sure_verimliligi_yuzde":45.6,"ortalama_mesafe_verimliligi_yuzde":45.6,"hedef_yuzde":30,"hedefe_ulasildi":true,
+  "toplam":{"optimize":{"sure_sn":6485.6,"mesafe_m":36031.8},"tum_kutular":{"sure_sn":12843.6,"mesafe_m":71355.2},"numara_sirasi":{"sure_sn":29660.4,"mesafe_m":164782.8}},
+  "tum_kutular_rotasi":{"kapi_id":"kapiA","kutu_sayisi":10,"toplam_sure_sn":458.7,"toplam_mesafe_m":2548.4,"sira":["kutu10","kutu1","kutu8","kutu3","kutu6","kutu2","kutu5","kutu7","kutu9","kutu4"]},
+  "numara_sirasi_rotasi":{"kapi_id":"kapiA","kutu_sayisi":10,"toplam_sure_sn":1059.3,"toplam_mesafe_m":5885.1,"sira":["kutu1","kutu2","kutu3","kutu4","kutu5","kutu6","kutu7","kutu8","kutu9","kutu10"]},
+  "not":"Turlar planlı tur saatlerinden yeniden kurulur; kutuların ve yolların bugünkü hâli kullanılır. Ortalama verimlilik sadece dolu turlardan; boş turlarda araç tura çıkmaz. Toplamlar: optimize = dolu turların rotaları, tüm kutular ve numara sırası = her planlı tur.",
+  "liste":[
+   {"zaman":"2026-11-23T08:00:00","bos_tur":true,"toplanmali_kutular":[],"tum_kutular":{"toplam_sure_sn":458.7,"toplam_mesafe_m":2548.4},"sadece_toplanmali":null,"sure_verimliligi_yuzde":null,"mesafe_verimliligi_yuzde":null},
+   {"zaman":"2026-11-23T16:00:00","bos_tur":false,"toplanmali_kutular":["kutu6","kutu9","kutu10"],"tum_kutular":{"toplam_sure_sn":458.7,"toplam_mesafe_m":2548.4},"sadece_toplanmali":{"kapi_id":"kapiA","toplam_sure_sn":292.7,"toplam_mesafe_m":1626.0,"sira":["kutu10","kutu6","kutu9"]},"sure_verimliligi_yuzde":36.2,"mesafe_verimliligi_yuzde":36.2}]},
+ "calisma_suresi":{"hedef_yuzde":99,"api":{"olcum_baslangici":"2026-12-06T23:39:27","sure_yuzde":98.73,"kesinti_sayisi":1,"en_uzun_kesinti_sn":2},"api_hedefe_ulasildi":false,"veri_surekliligi":[{"kutu_id":"kutu1","ilk_olcum":null,"sure_yuzde":null,"not":"Henüz ölçüm yok"}],"not":"API: açık kaldığı sürenin oranı (ilk çalışma kaydından itibaren). Veri sürekliliği: gerçek kutularda beklenen ölçüm aralıklarının yüzde kaçında ölçüm geldi (sensör + ağ + API birlikte; ilk ölçümden itibaren)."}}
+```
+
+Not: Örnekteki API çalışma oranı (%98,73) API'nin ilk birkaç dakikasına ait. O sırada API bir kez yeniden başlatıldığı için 2 saniyelik kesinti oranı düşürüyor. Süre uzadıkça oran gerçek değerine oturur.
+
+**Hata kodları:**
+
+| Kod | Ne zaman |
+|---|---|
+| `422` | `gun` 1–365 arası tam sayı değil, `detay` `true`/`false` değil |
+
+Yol dosyası okunamazsa hata dönmez: turlar kuş uçuşu ile hesaplanır ve `turlar.uyarilar`'da yazar.
 
 ---
 

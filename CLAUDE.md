@@ -51,7 +51,12 @@ Bu dosya, Claude Code için proje bağlamıdır. Önceki sohbetin özeti; API'yi
 - **Kampüs sınırı:** `kampus_siniri.geojson` (OSM way 246596928, 29 köşe, ~13,2 ha). **Sadece kutuların konum kontrolü** için kullanılır.
 - **Depo yerine kapılar:** Araç bir kapıdan girer, kutuları toplar, **aynı kapıdan** çıkar. İki kapı: Kapı A (40.951631, 29.393178; Yol 1–2 birleşimi) ve Kapı B (40.950478, 29.392188; Yol 12'nin dış ucu). Rota her seferinde ikisini de dener, kısa olanı seçer. Kapılar sınır kontrolünden muaf ama yol ağının üzerinde olmalı.
 - Araç hızı 20 km/sa (dosyada hız bilgisi yok; bu yüzden şimdilik en kısa süre = en kısa mesafe). Kütüphaneler: `shapely` (konum), `networkx` (yol ağı), OR-Tools (7c).
-- Rota verimliliği: ana karşılaştırma "tüm kutular optimize" vs "sadece toplanmalı optimize"; numara sırasıyla rota üçüncü bilgi. 14 günlük tur başına ortalama verimlilik Aşama 8'de.
+- Rota verimliliği: ana karşılaştırma "tüm kutular optimize" (A, **"veri yok" dahil**) vs "sadece toplanmalı optimize" (B); numara sırasıyla rota üçüncü bilgi.
+- **Boş turlar** (toplanmalı kutu yok) verimlilik ortalamasına **girmez**. Ortalama sadece tura çıkılan turlardan hesaplanır, boş tur sayısı ayrıca yazılır. `/rota` da boşken verimliliği `null` döner.
+- Rapordaki turlar planlı tur saatlerinden yeniden kurulur. Kutu durumu için tur anına kadar (dahil) son ölçüm alınır. O ölçüm tam tur anında yazılmış bir toplama düşüşüyse ondan önceki ölçüm alınır.
+  - Oğuz önce "kesin önceki ölçüm" demişti. Geçmiş veride bu kural 5/28 turu yanlış kuruyordu, bu kural 28/28 doğru kuruyor. Oğuz bu kuralı seçti.
+- Taşma oranı: ana rakam kutu-gün oranı, ikinci rakam taşmada geçen süre oranı.
+- Çalışma süresi: API "çalışıyorum" kaydı (dakikada bir) ve gerçek kutunun veri sürekliliği.
 
 ## 4. Açık kararlar (ekiple konuşulacak)
 - ESP32 veriyi API'ye nasıl gönderecek: doğrudan HTTP POST mu, MQTT mi? (HTTP daha basit, MQTT afişteki IoT ağına daha uygun.)
@@ -64,6 +69,7 @@ Veritabanı:
 - `kutu`: kutu_id, ad, tür, enlem, boylam, gercek (1/0)
 - `olcum`: id, kutu_id, doluluk (0–100), zaman (sunucu kayıt anında yazar)
 - `kapi`: kapi_id, ad, enlem, boylam (araç giriş/çıkış noktaları, depo yerine)
+- `calisma`: id, baslangic, son (API'nin açık olduğu aralıklar; sistem çalışma süresi için)
 
 ## 6. API yol haritası (afişe göre)
 1. **Hazırlık:** proje klasörü, sanal ortam, FastAPI + uvicorn. Dosyalar: `db.py`, `main.py`, `simulator.py`, `rota.py`. Eşik sabiti (%70).
@@ -224,7 +230,36 @@ Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
     - API: `GET /rota` 200, 0,49 sn, iki istek aynı sonucu veriyor.
   - Şu anki veride (sadece kutu6 toplanmalı): rota Kapı A → kutu6 → Kapı A, 155,9 sn / 866 m. Bütün kutular 458,7 sn / 2548 m, numara sırası 1059 sn / 5885 m. Süre verimliliği %66.
   - README: `GET /rota` bölümü (alanlar, verimlilik tanımı) eklendi.
-- **Aşama 7 tamamlandı.** Sıradaki iş: Aşama 8 (rapor: `GET /rapor`; 14 günlük tur başına ortalama verimlilik dahil).
+- **Aşama 7 tamamlandı.**
+- (Bir ara `rota_goster.py` (Leaflet haritası) eklendi. Oğuz bunu istemedi; proje ve GitHub b994deb'ye döndürüldü. Yerelde `yedek-550cd61` dalında duruyor.)
+- **Aşama 8 tamamlandı ve test edildi (rapor):**
+  - Yeni `rapor.py`, `GET /rapor?gun=14&detay=false`. Bölümler:
+    - `olcumler`: toplam/gerçek/sanal.
+    - `toplamalar`: ≥50 puan düşüş.
+    - `tasma`: kutu-gün oranı (ana rakam, hedef ≤5), taşma süresi oranı.
+    - `kutular`: kutu başına sayılar.
+    - `turlar`: planlı tur sayısı, dolu ve boş tur sayısı, sadece dolu turlardan ortalama süre ve mesafe verimliliği, hedefe ulaşıldı mı (≥30), toplamlar (optimize / tüm kutular / numara sırası), A ve numara rotası. `detay=true` ile her turun listesi: zaman, boş tur mu, toplanmalı kutular, A, B, verimlilik.
+    - `calisma_suresi`: API oranı ve kesintiler, gerçek kutuların veri sürekliliği (hedef ≥99).
+  - Hız: `RAPOR_ARAMA_SURESI_SN = 0.05`. Aynı kutu kümesi bir kez çözülüyor, A bir kez hesaplanıyor. 14 günlük rapor ~1,9 sn.
+  - Yeni `calisma.py`:
+    - Açılışta `calisma` tablosuna aralık açar ve `CALISMA_KAYIT_ARALIGI_SN` (60) ile `son` alanını günceller (asyncio görevi; hata olursa uyarı yazar, durmaz). Kapanışta son kez günceller.
+    - Oran ilk kayıttan itibaren hesaplanır. Bu süreç şu ana kadar açık sayılır, çakışan aralıklar birleştirilir.
+  - `db.py`: `calisma` tablosu, `calisma_baslat`/`guncelle`/`kayitlari`, `ilk_olcum_zamani`. `ayarlar.py`: `RAPOR_ARAMA_SURESI_SN`, `TASMA_HEDEFI = 5`, `CALISMA_HEDEFI = 99`, `CALISMA_KAYIT_ARALIGI_SN = 60`.
+  - `rota.py`: `en_iyi_tur`, `ozet`, `yuvarla`, `yuzde` dışa açıldı, arama süresi parametre oldu. `/rota` boşken verimlilik `null`, mesaj "Toplanacak kutu yok, tur gerekmiyor".
+  - Testler, hepsi geçti:
+    - Tur anı kuralı: canlı modda aynı saniyede dolu+boş ölçüm (dolu alınıyor), geçmiş modda 08:00 dolu / 08:10 boş, turdan önce gerçek bir toplama (boş alınıyor), ölçüm yok.
+    - Gerçek veride yeniden kurulan 28 turun hepsi veride gerçekten boşaltılan kutularla aynı.
+    - Optimallik: 24 farklı kutu kümesi ve A, 0,05 sn ile Held-Karp'la aynı sonucu verdi. Negatif verimlilik yok.
+    - El hesaplı veri: ölçüm, toplama, kutu-gün, taşma süresi (%22,58), turlar, ortalamanın sadece dolu turlardan alınması, `detay`, veri sürekliliği (%66,67), API oranı (çakışan aralıklar, kesintiler, aktif süreç).
+    - Kayıt döngüsü. API uç noktası: 200, `detay`, `gun` 0/366 ve `detay=belki` → 422.
+  - 14 günlük simülasyon sonucu:
+    - 28 tur, 26 dolu, 2 boş. Ortalama toplanan kutu 3,0. **Ortalama süre verimliliği %45,6 (hedef %30 geçildi).**
+    - Toplam: optimize 36,0 km, tüm kutular 71,4 km, numara sırası 164,8 km.
+    - Taşma kutu-gün %8,73 (hedef ≤%5 geçilmedi, çoğu kutu10'da: 14 günün 9'u). Süre oranı %0,47. 78 toplama.
+    - Bir turda (6 kutu) verimlilik %0: kalan 4 kutu zaten yol üstünde, Held-Karp ile doğrulandı.
+  - Not: Oğuz 8000 portunda `uvicorn main:app --reload` çalıştırıyordu. Çalışma kaydı 2026-12-06 23:39'da başladı. Test sunucusunun (8001) kaydı silindi.
+  - README: `GET /rapor` bölümü eklendi, `/rota` boş tur açıklaması güncellendi.
+- Sıradaki iş: Aşama 9 (web/mobil hazırlığı: CORS, ağdaki arkadaşlara erişim, `/docs` paylaşımı).
 
 ## 8. Benimle çalışma tercihlerim
 - Türkçe, samimi konuş. Cevaplar kısa-orta uzunlukta olsun, çok uzun olmasın (ayrıntı istersem söylerim).

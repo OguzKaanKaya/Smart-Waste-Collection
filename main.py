@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
@@ -7,6 +8,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+import calisma
 from analiz import dolum_hizi_ozeti, ortalamalar
 from db import (
     kapi_getir,
@@ -22,6 +24,7 @@ from db import (
     tablolari_olustur,
 )
 from durum import TOPLANMALI, kutulari_durumla_getir
+from rapor import rapor_hesapla
 from rota import rota_hesapla
 from yol_agi import ag_ozeti, ag_uyarilari
 from konum import (
@@ -62,7 +65,11 @@ async def lifespan(app: FastAPI):
     tablolari_olustur()
     konum_uyarilarini_yaz()
     degisince(konum_uyarilarini_yaz)
+    calisma.baslat()  # sistem çalışma süresi kaydı
+    gorev = asyncio.create_task(calisma.kayit_dongusu())
     yield
+    gorev.cancel()
+    calisma.bitir()
 
 
 app = FastAPI(title="P13 - Akıllı Kampüs Atık Toplama API", lifespan=lifespan)
@@ -180,6 +187,13 @@ def rota():
     # Toplanmalı kutular için en kısa süreli rota (kapıdan gir, aynı kapıdan çık) ve verimlilik karşılaştırması.
     # Her istekte yeniden hesaplanır. Yol dosyası okunamazsa kuş uçuşu kullanılır ve "uyarilar"da yazar.
     return rota_hesapla()
+
+
+@app.get("/rapor")
+def rapor(gun: int = Query(VARSAYILAN_ANALIZ_GUN, ge=1, le=365), detay: bool = False):
+    # Ölçüm, toplama, taşma, tur verimliliği (planlı tur saatlerinden) ve çalışma süresi.
+    # detay=true: her turun listesi de döner.
+    return rapor_hesapla(gun, detay)
 
 
 @app.get("/uyarilar")

@@ -47,6 +47,16 @@ ROTA_ARAMA_SURESI_SN = 0.2
 # Afişteki hedef: toplama rotası verimliliği en az %30.
 ROTA_VERIMLILIK_HEDEFI = 30
 
+# Rapor (GET /rapor): her planlı tur için rota yeniden hesaplanır; hız için arama süresi daha kısa.
+RAPOR_ARAMA_SURESI_SN = 0.05
+
+# Afişteki hedefler: taşan kutu oranı en fazla %5, sistem çalışma süresi en az %99.
+TASMA_HEDEFI = 5
+CALISMA_HEDEFI = 99
+
+# API açıkken bu aralıkla (saniye) "çalışıyorum" kaydı güncellenir (sistem çalışma süresi için).
+CALISMA_KAYIT_ARALIGI_SN = 60
+
 # Kampüs kapıları (toplama aracı bir kapıdan girer, aynı kapıdan çıkar; "depo" yerine).
 # Bu değerler sadece ilk kurulumda veritabanına yazılır; sonra PUT /kapilar/{kapi_id} ile değişir.
 # (kapi_id, ad, enlem, boylam)

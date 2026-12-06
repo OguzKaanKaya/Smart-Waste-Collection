@@ -39,7 +39,7 @@ def en_yakin_komsu(sure, bas, duraklar):
     return sira
 
 
-def ortools_iyilestir(sure, bas, baslangic):
+def ortools_iyilestir(sure, bas, baslangic, arama_suresi=ROTA_ARAMA_SURESI_SN):
     # baslangic turunu OR-Tools ile iyileştirir. Daha iyisini bulamazsa baslangic'ı döner.
     if len(baslangic) < 3:
         return list(baslangic)  # 0–2 durakta (simetrik süre) bütün turlar eşit
@@ -54,7 +54,7 @@ def ortools_iyilestir(sure, bas, baslangic):
     model.SetArcCostEvaluatorOfAllVehicles(model.RegisterTransitCallback(gecis))
     ayar = pywrapcp.DefaultRoutingSearchParameters()
     ayar.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
-    ayar.time_limit.FromMilliseconds(int(ROTA_ARAMA_SURESI_SN * 1000))
+    ayar.time_limit.FromMilliseconds(int(arama_suresi * 1000))
     model.CloseModelWithParameters(ayar)
     ilk = model.ReadAssignmentFromRoutes([list(range(1, len(dugumler)))], True)
     cozum = model.SolveFromAssignmentWithParameters(ilk, ayar)
@@ -72,32 +72,33 @@ def ortools_iyilestir(sure, bas, baslangic):
     return sira
 
 
-def _en_iyi_tur(m, kapilar_idx, duraklar):
+def en_iyi_tur(m, kapilar_idx, duraklar, arama_suresi=ROTA_ARAMA_SURESI_SN):
     # Her kapı için en yakın komşu + OR-Tools; toplam süresi en kısa olan kapı seçilir (eşitlikte ilk kapı).
+    # Rapor (Aşama 8) da bunu kullanır.
     sure = m["sure_sn"]
     sonuclar = []
     for g in kapilar_idx:
         nn = en_yakin_komsu(sure, g, duraklar)
-        sonuclar.append({"kapi": g, "en_yakin_komsu": nn, "sira": ortools_iyilestir(sure, g, nn)})
+        sonuclar.append({"kapi": g, "en_yakin_komsu": nn, "sira": ortools_iyilestir(sure, g, nn, arama_suresi)})
     en_iyi = min(sonuclar, key=lambda s: tur_toplami(sure, s["kapi"], s["sira"]))
     return en_iyi, sonuclar
 
 
-def _yuvarla(x):
+def yuvarla(x):
     return round(x, 1)
 
 
-def _ozet(m, ids, bas, sira):
+def ozet(m, ids, bas, sira):
     return {
         "kapi_id": ids[bas],
         "kutu_sayisi": len(sira),
-        "toplam_sure_sn": _yuvarla(tur_toplami(m["sure_sn"], bas, sira)),
-        "toplam_mesafe_m": _yuvarla(tur_toplami(m["mesafe_m"], bas, sira)),
+        "toplam_sure_sn": yuvarla(tur_toplami(m["sure_sn"], bas, sira)),
+        "toplam_mesafe_m": yuvarla(tur_toplami(m["mesafe_m"], bas, sira)),
         "sira": [ids[i] for i in sira],
     }
 
 
-def _yuzde(eski, yeni):
+def yuzde(eski, yeni):
     return round((eski - yeni) / eski * 100, 1) if eski > 0 else None
 
 
@@ -115,7 +116,7 @@ def rota_hesapla():
     toplanacak = [i for i in kutu_idx if kayit[ids[i]]["durum"] == TOPLANMALI]
 
     # B: asıl rota (sadece toplanmalı)
-    en_iyi, kapi_sonuclari = _en_iyi_tur(m, kapilar_idx, toplanacak)
+    en_iyi, kapi_sonuclari = en_iyi_tur(m, kapilar_idx, toplanacak)
     bas, sira = en_iyi["kapi"], en_iyi["sira"]
     yol = [bas] + sira + [bas] if sira else []  # toplanacak kutu yoksa ayak da yok
 
@@ -124,8 +125,8 @@ def rota_hesapla():
     for a, b in zip(yol, yol[1:]):
         gecen_sure += sure[a][b]
         gecen_mesafe += mesafe[a][b]
-        ayaklar.append({"nereden": ids[a], "nereye": ids[b], "sure_sn": _yuvarla(sure[a][b]),
-                        "mesafe_m": _yuvarla(mesafe[a][b]), "kus_ucusu": m["kus_ucusu"][a][b]})
+        ayaklar.append({"nereden": ids[a], "nereye": ids[b], "sure_sn": yuvarla(sure[a][b]),
+                        "mesafe_m": yuvarla(mesafe[a][b]), "kus_ucusu": m["kus_ucusu"][a][b]})
         for nokta in m["cizgi"][a][b]:
             nokta = [round(nokta[0], 7), round(nokta[1], 7)]
             if not cizgi or cizgi[-1] != nokta:
@@ -136,8 +137,8 @@ def rota_hesapla():
                 "sira": len(duraklar) + 1, "kutu_id": k["kutu_id"], "ad": k["ad"], "doluluk": k["doluluk"],
                 "enlem": k["enlem"], "boylam": k["boylam"],
                 "yola_uzaklik_m": (None if m["noktalar"][b]["yola_uzaklik_m"] is None
-                                   else _yuvarla(m["noktalar"][b]["yola_uzaklik_m"])),
-                "varis_sure_sn": _yuvarla(gecen_sure), "varis_mesafe_m": _yuvarla(gecen_mesafe),
+                                   else yuvarla(m["noktalar"][b]["yola_uzaklik_m"])),
+                "varis_sure_sn": yuvarla(gecen_sure), "varis_mesafe_m": yuvarla(gecen_mesafe),
             })
 
     uyarilar = [m["uyari"]] if m["uyari"] else []
@@ -149,19 +150,21 @@ def rota_hesapla():
     b_sure = tur_toplami(sure, bas, sira)
 
     # A: bütün kutular ("veri yok" dahil), optimize. Numara sırası: üçüncü bilgi.
-    tum_en_iyi, _ = _en_iyi_tur(m, kapilar_idx, kutu_idx)
-    tum = _ozet(m, ids, tum_en_iyi["kapi"], tum_en_iyi["sira"])
+    tum_en_iyi, _ = en_iyi_tur(m, kapilar_idx, kutu_idx)
+    tum = ozet(m, ids, tum_en_iyi["kapi"], tum_en_iyi["sira"])
     numara_kapi = min(kapilar_idx, key=lambda g: tur_toplami(sure, g, kutu_idx))
-    numara = _ozet(m, ids, numara_kapi, kutu_idx)
-    asil = _ozet(m, ids, bas, sira)
-    sure_verim = _yuzde(tum["toplam_sure_sn"], asil["toplam_sure_sn"])
+    numara = ozet(m, ids, numara_kapi, kutu_idx)
+    asil = ozet(m, ids, bas, sira)
+    # Toplanacak kutu yoksa tur yok: verimlilik hesaplanmaz (rapordaki "boş tur" ile aynı mantık).
+    sure_verim = yuzde(tum["toplam_sure_sn"], asil["toplam_sure_sn"]) if toplanacak else None
+    mesafe_verim = yuzde(tum["toplam_mesafe_m"], asil["toplam_mesafe_m"]) if toplanacak else None
 
     kapi = kapilar[bas]
     return {
         "hesaplama_zamani": datetime.now().isoformat(timespec="seconds"),
         "yontem": m["yontem"],
         "uyarilar": uyarilar,
-        "mesaj": None if toplanacak else "Toplanacak kutu yok",
+        "mesaj": None if toplanacak else "Toplanacak kutu yok, tur gerekmiyor",
         "arac_hizi_kmsa": ARAC_HIZI_KMSA,
         "kapi": {"kapi_id": kapi["kapi_id"], "ad": kapi["ad"], "enlem": kapi["enlem"], "boylam": kapi["boylam"]},
         "kutu_sayisi": len(sira),
@@ -172,11 +175,11 @@ def rota_hesapla():
         "cizgi": cizgi,
         "karsilastirma": {
             "kapilar": [{"kapi_id": ids[s["kapi"]],
-                         "toplam_sure_sn": _yuvarla(tur_toplami(sure, s["kapi"], s["sira"])),
-                         "toplam_mesafe_m": _yuvarla(tur_toplami(mesafe, s["kapi"], s["sira"])),
+                         "toplam_sure_sn": yuvarla(tur_toplami(sure, s["kapi"], s["sira"])),
+                         "toplam_mesafe_m": yuvarla(tur_toplami(mesafe, s["kapi"], s["sira"])),
                          "secildi": s is en_iyi} for s in kapi_sonuclari],
-            "en_yakin_komsu": {**_ozet(m, ids, bas, en_iyi["en_yakin_komsu"])},
-            "ortools_iyilestirme_yuzde": _yuzde(nn_sure, b_sure) if toplanacak else None,
+            "en_yakin_komsu": {**ozet(m, ids, bas, en_iyi["en_yakin_komsu"])},
+            "ortools_iyilestirme_yuzde": yuzde(nn_sure, b_sure) if toplanacak else None,
         },
         "verimlilik": {
             "hedef_yuzde": ROTA_VERIMLILIK_HEDEFI,
@@ -184,8 +187,9 @@ def rota_hesapla():
             "sadece_toplanmali": asil,
             "numara_sirasi": numara,
             "sure_verimliligi_yuzde": sure_verim,
-            "mesafe_verimliligi_yuzde": _yuzde(tum["toplam_mesafe_m"], asil["toplam_mesafe_m"]),
+            "mesafe_verimliligi_yuzde": mesafe_verim,
             "hedefe_ulasildi": None if sure_verim is None else sure_verim >= ROTA_VERIMLILIK_HEDEFI,
-            "not": "O anki doluluğa göre hesaplanır. Tüm kutular rotasına 'veri yok' kutular da dahildir.",
+            "not": ("O anki doluluğa göre hesaplanır. Tüm kutular rotasına 'veri yok' kutular da dahildir. "
+                    "Toplanacak kutu yoksa verimlilik null (tur gerekmiyor)."),
         },
     }
