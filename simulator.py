@@ -2,8 +2,12 @@
 # Bu kutular SİMÜLASYONDUR (gercek = 0); raporda böyle belirtilecek.
 #
 # Kullanım:
-#   python simulator.py gecmis                    -> son 14 günün saatlik verisini üretir
-#   python simulator.py canli [--aralik 5] [--hiz 60]  -> her "aralik" saniyede yeni ölçüm yazar
+#   python simulator.py gecmis  -> son 14 günün saatlik verisini doğrudan veritabanına yazar
+#   python simulator.py canli   -> API çalışırken, ESP32 gibi POST /olcum ile gerçek zamanlı gönderir
+#       --aralik SN  gönderme aralığı (varsayılan: ayarlar.OLCUM_ARALIGI_SN; --hiz ile 5 sn)
+#       --hiz K      SADECE GÖSTERİM İÇİN dolumu K kat hızlandırır; analizi bozar,
+#                    sonra "python simulator.py gecmis" ile sanal veri sıfırlanmalı
+#       --api URL    API adresi (varsayılan http://127.0.0.1:8000)
 #
 # Kurallar:
 #   - Kutular farklı hızda dolar; hız saate (öğlen hızlı, gece yavaş) ve güne (hafta sonu yavaş) göre değişir.
@@ -11,15 +15,17 @@
 #   - Turlar arasında hızlı dolan kutu TASMA (%100) değerine ulaşabilir (taşma); doluluk 100'de kalır.
 
 import argparse
+import json
 import random
+import sys
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta
 
-from ayarlar import ESIK, TASMA, TOPLAMA_SAATLERI
+from ayarlar import ESIK, OLCUM_ARALIGI_SN, TASMA, TOPLAMA_SAATLERI
 from db import (
     kutu_ekle_veya_guncelle,
-    kutulari_son_olcumle_getir,
-    olcum_ekle,
     olcumleri_toplu_ekle,
     sanal_olcumleri_sil,
     tablolari_olustur,
@@ -55,6 +61,8 @@ RASTGELE_ARALIK = (0.7, 1.3)  # her adımda dolma miktarına küçük rastgele s
 TOPLAMA_SONRASI = (0, 5)      # toplanan kutunun yeni doluluğu (%)
 GECMIS_GUN = 14
 TOPLAMA_GECIKMESI = timedelta(minutes=10)  # turdaki boşaltma ölçümü, tur saatinden bu kadar sonra yazılır
+VARSAYILAN_API = "http://127.0.0.1:8000"
+GOSTERIM_ARALIGI_SN = 5  # --hiz kullanılırken (gösterim) varsayılan gönderme aralığı
 
 
 def zaman_yazi(an):
@@ -125,18 +133,42 @@ def tur_gecti_mi(onceki, simdi):
     return False
 
 
-def canli(aralik, hiz):
-    # Her "aralik" saniyede bir, geçen gerçek süre "hiz" ile çarpılarak dolum hesaplanır
-    # (hiz=60: 1 gerçek dakika = 1 simülasyon saati). Ölçümler şu anki zamanla yazılır.
-    # Toplama turları gerçek saatte (08:00, 16:00) yapılır.
+def api_istek(api, yol, govde=None):
+    # govde verilirse POST (JSON), verilmezse GET. Yanıtı JSON olarak döner.
+    veri = json.dumps(govde).encode() if govde is not None else None
+    istek = urllib.request.Request(api + yol, data=veri, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(istek, timeout=10) as yanit:
+        return json.loads(yanit.read())
+
+
+def olcum_gonder(api, kutu_id, doluluk):
+    # ESP32 gibi: sadece kutu_id ve doluluk gönderilir, zamanı sunucu yazar.
+    try:
+        api_istek(api, "/olcum", {"kutu_id": kutu_id, "doluluk": round(doluluk, 1)})
+        return True
+    except (urllib.error.URLError, OSError) as hata:
+        print(f"  ! {kutu_id} gönderilemedi ({hata}); sonraki adımda tekrar denenecek.")
+        return False
+
+
+def canli(aralik, hiz, api):
+    # Her "aralik" saniyede bir, geçen gerçek süre kadar dolum eklenir ve POST /olcum ile gönderilir.
+    # hiz > 1 sadece gösterim içindir: dolum hızlanır ama zaman gerçek kalır, bu da analizi bozar.
+    # Toplama turları gerçek saatte (TOPLAMA_SAATLERI) yapılır.
     sanal_kutulari_kaydet()
-    son = {k["kutu_id"]: k["doluluk"] for k in kutulari_son_olcumle_getir()}
+    try:
+        son = {k["kutu_id"]: k["doluluk"] for k in api_istek(api, "/kutular")}
+    except (urllib.error.URLError, OSError) as hata:
+        sys.exit(f"API'ye ulaşılamadı ({api}): {hata}\nÖnce API'yi başlat: uvicorn main:app")
     doluluklar = {}
     for kutu_id, _, _, _ in SANAL_KUTULAR:
         d = son.get(kutu_id)
         doluluklar[kutu_id] = d if d is not None else random.uniform(0, 40)
 
-    print(f"Canlı mod: her {aralik} sn'de ölçüm, hız x{hiz}. Durdurmak için Ctrl+C.")
+    print(f"Canlı mod: {api} adresine her {aralik:g} sn'de ölçüm, hız x{hiz:g}. Durdurmak için Ctrl+C.")
+    if hiz != 1:
+        print("UYARI: --hiz 1'den farklı. Dolum hızlandırılmış; bu veri analizi ve taşma oranını bozar.")
+        print("       Gösterimden sonra 'python simulator.py gecmis' ile sanal veriyi sıfırla.")
     onceki = datetime.now()
     try:
         while True:
@@ -144,17 +176,17 @@ def canli(aralik, hiz):
             simdi = datetime.now()
             gecen_saat = (simdi - onceki).total_seconds() * hiz / 3600
             tur = tur_gecti_mi(onceki, simdi)
-            zaman = zaman_yazi(simdi)
             for kutu_id, _, _, temel_hiz in SANAL_KUTULAR:
                 d = min(TASMA, doluluklar[kutu_id] + dolma_miktari(temel_hiz, simdi, gecen_saat))
-                olcum_ekle(kutu_id, round(d, 1), zaman)
+                olcum_gonder(api, kutu_id, d)
                 if tur and d >= ESIK:
-                    # Aynı zaman damgası: son ölçüm, eşitlikte büyük id'ye bakıldığı için boşaltılmış değer olur.
+                    # Önce dolu, sonra boşaltılmış ölçüm gönderilir. Aynı saniyeye düşerse
+                    # "son ölçüm" eşitlikte büyük id'ye baktığı için boşaltılmış değer olur.
                     d = bosaltilmis_doluluk()
-                    olcum_ekle(kutu_id, round(d, 1), zaman)
+                    olcum_gonder(api, kutu_id, d)
                 doluluklar[kutu_id] = d
             ozet = " ".join(f"{k}:{v:.0f}" for k, v in doluluklar.items())
-            print(f"{zaman}{' [TUR]' if tur else ''} {ozet}")
+            print(f"{zaman_yazi(simdi)}{' [TUR]' if tur else ''} {ozet}")
             onceki = simdi
     except KeyboardInterrupt:
         print("Canlı mod durduruldu.")
@@ -164,15 +196,21 @@ def main():
     ayristirici = argparse.ArgumentParser(description="Sanal kutu doluluk simülatörü")
     alt = ayristirici.add_subparsers(dest="mod", required=True)
     alt.add_parser("gecmis", help=f"Son {GECMIS_GUN} günün saatlik verisini üret")
-    c = alt.add_parser("canli", help="Sürekli yeni ölçüm yaz")
-    c.add_argument("--aralik", type=float, default=5, help="Ölçümler arası saniye (varsayılan 5)")
-    c.add_argument("--hiz", type=float, default=60, help="Zaman hızlandırma katsayısı (varsayılan 60)")
+    c = alt.add_parser("canli", help="API üzerinden gerçek zamanlı ölçüm gönder")
+    c.add_argument("--aralik", type=float, default=None,
+                   help=f"Gönderimler arası saniye (varsayılan {OLCUM_ARALIGI_SN}; --hiz ile {GOSTERIM_ARALIGI_SN})")
+    c.add_argument("--hiz", type=float, default=1,
+                   help="SADECE GÖSTERİM: dolum hızlandırma katsayısı (varsayılan 1 = gerçek hız)")
+    c.add_argument("--api", default=VARSAYILAN_API, help=f"API adresi (varsayılan {VARSAYILAN_API})")
     arguman = ayristirici.parse_args()
 
     if arguman.mod == "gecmis":
         gecmis_uret()
     else:
-        canli(arguman.aralik, arguman.hiz)
+        aralik = arguman.aralik
+        if aralik is None:
+            aralik = GOSTERIM_ARALIGI_SN if arguman.hiz != 1 else OLCUM_ARALIGI_SN
+        canli(aralik, arguman.hiz, arguman.api)
 
 
 if __name__ == "__main__":

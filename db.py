@@ -98,11 +98,9 @@ def olcumleri_toplu_ekle(olcumler):
         con.executemany("INSERT INTO olcum (kutu_id, doluluk, zaman) VALUES (?, ?, ?)", olcumler)
 
 
-def olcum_ekle(kutu_id, doluluk, zaman=None):
-    # Zaman verilmezse sunucu yazar: yerel saat, ISO formatı, saniye hassasiyeti.
-    # API (POST /olcum) zaman vermez; sadece simülatör geçmiş/canlı veri için zaman verebilir.
-    if zaman is None:
-        zaman = datetime.now().isoformat(timespec="seconds")
+def olcum_ekle(kutu_id, doluluk):
+    # Zamanı sunucu yazar: yerel saat, ISO formatı, saniye hassasiyeti.
+    zaman = datetime.now().isoformat(timespec="seconds")
     with closing(baglanti()) as con, con:
         imlec = con.execute(
             "INSERT INTO olcum (kutu_id, doluluk, zaman) VALUES (?, ?, ?)",

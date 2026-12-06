@@ -89,20 +89,31 @@ Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
   - `ayarlar.py`'ye eklenenler: `TASMA = 100`, `TOPLAMA_DUSUSU = 50` (toplama = art arda iki ölçüm arasında en az 50 puan düşüş; ayrı tablo yok), `TOPLAMA_SAATLERI = (8, 16)`.
   - Günde iki tur (08:00 ve 16:00). Turda doluluğu ≥ `ESIK` olan kutular %0–5'e iner; boşaltma ölçümü geçmiş modda tur saatinden 10 dk sonra, canlı modda aynı zaman damgasıyla yazılır. Turlar arasında kutu %100'e ulaşırsa taşar ve 100'de kalır.
   - Dolma hızı: her kutunun temel hızı farklı (saatte 1,5–6 puan) × saat katsayısı (gece 0,1, öğlen 2,0) × hafta sonu 0,4 × rastgele sapma (0,7–1,3).
-  - Simülatör veritabanına `db.py` üzerinden doğrudan yazar. `POST /olcum` değişmedi, zamanı hâlâ sunucu yazar.
-- `db.py`'ye eklenenler: `kutu_ekle_veya_guncelle()` (upsert, koordinat değişince tekrar çalıştırmak yeter), `sanal_olcumleri_sil()`, `olcumleri_toplu_ekle()`. `olcum_ekle()`'ye isteğe bağlı `zaman` parametresi eklendi.
+  - Geçmiş mod veritabanına `db.py` üzerinden doğrudan yazar (geçmiş tarihli veri için). Canlı mod ESP32 gibi **`POST /olcum` ile API üzerinden** gönderir, zamanı sunucu yazar.
+- `db.py`'ye eklenenler: `kutu_ekle_veya_guncelle()` (upsert, koordinat değişince tekrar çalıştırmak yeter), `sanal_olcumleri_sil()`, `olcumleri_toplu_ekle()`. `olcum_ekle()` zaman almaz, zamanı her zaman sunucu yazar.
+- `ayarlar.py`: `OLCUM_ARALIGI_SN = 60`. Canlı modun gerçek hızdaki gönderme aralığı. ESP32'nin aralığı belli olunca eşitlenecek.
 - `simulator.py` kullanımı:
   - `python simulator.py gecmis`: Son 14 günün saatlik verisini üretir (~3100 ölçüm). Önce sanal kutuların eski ölçümlerini siler, `kutu1`'e dokunmaz.
-  - `python simulator.py canli --aralik 5 --hiz 60`: Son doluluktan devam eder, ölçümleri şu anki zamanla yazar. Turlar gerçek saatte (08:00, 16:00) yapılır.
+  - `python simulator.py canli`:
+    - API açık olmalı. Başlangıç doluluğunu `GET /kutular`'dan alır, gerçek hızda `OLCUM_ARALIGI_SN` aralıkla gönderir.
+    - Turlar gerçek saatte (08:00, 16:00) yapılır.
+    - API başlangıçta kapalıysa hata verip çıkar. Çalışırken kapanırsa uyarı yazar ve devam eder.
+    - Parametreler: `--aralik`, `--api` (varsayılan `http://127.0.0.1:8000`).
+  - `--hiz K`: **Sadece gösterim için.** Dolumu K kat hızlandırır, varsayılan aralık 5 sn olur, ekrana uyarı yazar. Zaman gerçek kaldığı için analizi bozar. Gösterimden sonra `gecmis` ile sıfırlanmalı (README'de yazılı).
+- `README.md` (taslak) oluşturuldu: çalıştırma, simülatör kullanımı, gösterim sonrası sıfırlama adımı. Tam hâli Aşama 11'de yazılacak.
 - Test sonuçları:
   - Tekrar çalıştırınca veri çoğalmıyor.
   - Toplamaların hepsi ≥ 50 puan (en küçüğü ~66) ve sadece tur saatlerinde.
   - Taşmış saatlik ölçüm oranı ~%1.
   - Saatlik ortalama artış: gece 0,3, öğlen ~5,8. Hafta içi 2,7, hafta sonu 1,1. Yani örüntü belirgin.
-  - `tur_gecti_mi` sınır testleri geçti. Canlı modda tur boşaltması çalışıyor.
-  - Veritabanında şu an 14 günlük temiz geçmiş var.
+  - `tur_gecti_mi` sınır testleri geçti.
+  - Canlı mod (API üzerinden):
+    - Zamanları sunucu yazıyor, gelecek tarihli kayıt yok.
+    - Varsayılan aralık 60 sn, `--hiz` kullanılınca 5 sn ve uyarı çıkıyor.
+    - Zorla tur testinde boşaltma çalıştı.
+    - API kapalı senaryoları (başlangıçta ve çalışırken) beklendiği gibi çalıştı.
+  - Veritabanında şu an 14 günlük temiz sanal geçmiş var, `kutu1`'de ölçüm yok.
 - `/kutular` numara sırasıyla sıralanıyor (`kutu1`, `kutu2`, …, `kutu10`).
-- Açık konu: Canlı mod şu an veritabanına doğrudan yazıyor ve dolumu hızlandırıyor (`--hiz`). Kayıtlar gelecek tarihli değil, ama hızlandırılmış dolum gerçek zamanlı verinin analizini bozuyor. API üzerinden gerçek zamanla gönderme değişikliği konuşulacak.
 - Sıradaki iş: Aşama 6 (geçmiş ve analiz: `GET /kutular/{id}/gecmis`, saatlik ve günlük ortalama doluluk).
 
 ## 8. Benimle çalışma tercihlerim

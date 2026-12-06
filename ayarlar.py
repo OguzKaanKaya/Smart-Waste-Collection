@@ -9,6 +9,10 @@ TASMA = 100
 # Toplama tanımı: art arda iki ölçüm arasında doluluk en az bu kadar puan düşerse "toplama" sayılır.
 TOPLAMA_DUSUSU = 50
 
+# Ölçüm gönderme aralığı (saniye). Simülatörün canlı modu gerçek hızda bu aralıkla gönderir.
+# ESP32'nin gönderme aralığı belli olunca onunla eşitlenecek.
+OLCUM_ARALIGI_SN = 60
+
 # Toplama turlarının saatleri (simülatör kullanır): günde iki tur.
 TOPLAMA_SAATLERI = (8, 16)
 
