@@ -22,6 +22,7 @@ from db import (
     tablolari_olustur,
 )
 from durum import TOPLANMALI, kutulari_durumla_getir
+from rota import rota_hesapla
 from yol_agi import ag_ozeti, ag_uyarilari
 from konum import (
     KonumVerisiHatasi,
@@ -172,6 +173,13 @@ def kampus_siniri():
 def yol_agi_ucu():
     # Yollar ([enlem, boylam] çizgileri) ve ağ özeti: bağlı parça sayısı, kapılardan ulaşılamayan yollar, uyarılar.
     return ag_ozeti(kapilari_getir())
+
+
+@app.get("/rota")
+def rota():
+    # Toplanmalı kutular için en kısa süreli rota (kapıdan gir, aynı kapıdan çık) ve verimlilik karşılaştırması.
+    # Her istekte yeniden hesaplanır. Yol dosyası okunamazsa kuş uçuşu kullanılır ve "uyarilar"da yazar.
+    return rota_hesapla()
 
 
 @app.get("/uyarilar")

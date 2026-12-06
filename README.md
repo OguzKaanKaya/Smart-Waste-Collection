@@ -511,6 +511,68 @@ Aynı uyarılar API açılırken ve yol dosyası değişince terminale de yazıl
 
 ---
 
+### GET /rota
+
+Toplama aracının rotası: Araç bir kapıdan girer, **toplanmalı** kutuları (son ölçümü %70 veya üstü) toplar, **aynı kapıdan** çıkar. Rota her istekte yeniden hesaplanır.
+
+Nasıl hesaplanır:
+- Süre, mesafe ve çizgi gerçek kampüs yollarından gelir (bkz. `GET /yol-agi`). Araç hızı 20 km/sa.
+- Rota **süreye göre** optimize edilir. Her kapı için önce en yakın komşu yöntemiyle bir başlangıç turu kurulur, sonra OR-Tools bu turu iyileştirir. Toplam süresi kısa olan kapı seçilir.
+- Kutu, en yakın yol üzerindeki noktadan toplanır. Kutu ile yol arası (`yola_uzaklik_m`) araç süresine eklenmez.
+- Yol dosyası okunamazsa kuş uçuşu kullanılır (`yontem: "kus_ucusu"`). İki nokta arasında yol yoksa sadece o ayak kuş uçuşu olur. İki durumda da `uyarilar`'da yazar.
+- Bir istek yaklaşık 0,5–1 sn sürer.
+
+**Parametreler:** Yok.
+
+**Örnek istek:** `GET http://127.0.0.1:8000/rota`
+
+**Örnek cevap (200):** O an sadece `kutu6` toplanmalı durumdaydı. Çizginin 39 köşesinden 3'ü gösteriliyor.
+
+```json
+{"hesaplama_zamani":"2026-12-06T22:41:11","yontem":"yol_agi","uyarilar":[],"mesaj":null,"arac_hizi_kmsa":20,
+ "kapi":{"kapi_id":"kapiA","ad":"Kapı A","enlem":40.951631,"boylam":29.393178},
+ "kutu_sayisi":1,"toplam_sure_sn":155.9,"toplam_mesafe_m":866.4,
+ "duraklar":[{"sira":1,"kutu_id":"kutu6","ad":"Sanal Kutu 6","doluluk":70.8,"enlem":40.953426,"boylam":29.392003,"yola_uzaklik_m":6.0,"varis_sure_sn":78.0,"varis_mesafe_m":433.2}],
+ "ayaklar":[{"nereden":"kapiA","nereye":"kutu6","sure_sn":78.0,"mesafe_m":433.2,"kus_ucusu":false},
+            {"nereden":"kutu6","nereye":"kapiA","sure_sn":78.0,"mesafe_m":433.2,"kus_ucusu":false}],
+ "cizgi":[[40.951631,29.393178],[40.951717,29.393068],[40.951851,29.392859]],
+ "karsilastirma":{
+   "kapilar":[{"kapi_id":"kapiA","toplam_sure_sn":155.9,"toplam_mesafe_m":866.4,"secildi":true},
+              {"kapi_id":"kapiB","toplam_sure_sn":205.0,"toplam_mesafe_m":1138.6,"secildi":false}],
+   "en_yakin_komsu":{"kapi_id":"kapiA","kutu_sayisi":1,"toplam_sure_sn":155.9,"toplam_mesafe_m":866.4,"sira":["kutu6"]},
+   "ortools_iyilestirme_yuzde":0.0},
+ "verimlilik":{"hedef_yuzde":30,
+   "tum_kutular":{"kapi_id":"kapiA","kutu_sayisi":10,"toplam_sure_sn":458.7,"toplam_mesafe_m":2548.4,"sira":["kutu10","kutu1","kutu8","kutu3","kutu6","kutu2","kutu5","kutu7","kutu9","kutu4"]},
+   "sadece_toplanmali":{"kapi_id":"kapiA","kutu_sayisi":1,"toplam_sure_sn":155.9,"toplam_mesafe_m":866.4,"sira":["kutu6"]},
+   "numara_sirasi":{"kapi_id":"kapiA","kutu_sayisi":10,"toplam_sure_sn":1059.3,"toplam_mesafe_m":5885.1,"sira":["kutu1","kutu2","kutu3","kutu4","kutu5","kutu6","kutu7","kutu8","kutu9","kutu10"]},
+   "sure_verimliligi_yuzde":66.0,"mesafe_verimliligi_yuzde":66.0,"hedefe_ulasildi":true,
+   "not":"O anki doluluğa göre hesaplanır. Tüm kutular rotasına 'veri yok' kutular da dahildir."}}
+```
+
+| Alan | Anlamı |
+|---|---|
+| `yontem` | `yol_agi` (gerçek yollar) ya da `kus_ucusu` (yol dosyası okunamadı) |
+| `uyarilar` | Kuş uçuşu kullanılan ayaklar vb. Sorun yoksa boş liste. |
+| `mesaj` | Toplanacak kutu yoksa `"Toplanacak kutu yok"` (o zaman `duraklar`, `ayaklar`, `cizgi` boş), yoksa `null` |
+| `kapi` | Aracın girip çıktığı kapı |
+| `toplam_sure_sn`, `toplam_mesafe_m` | Kapıdan çıkıp kapıya dönene kadar |
+| `duraklar` | Toplama sırası. `varis_sure_sn` / `varis_mesafe_m`: kapıdan o kutuya kadar geçen süre ve mesafe. |
+| `ayaklar` | Ardışık iki nokta arası. `kus_ucusu: true` ise o ayakta yol bulunamadı. |
+| `cizgi` | Rotanın tamamı, **`[enlem, boylam]`** listesi (bkz. Koordinat sırası) |
+| `karsilastirma.kapilar` | İki kapıdan yapılan rotaların toplamı, seçilen işaretli |
+| `karsilastirma.en_yakin_komsu` | OR-Tools'tan önceki başlangıç turu; `ortools_iyilestirme_yuzde`: OR-Tools'un kazandırdığı süre (%) |
+
+**Rota verimliliği** (afişteki hedef: ≥ %30):
+- `tum_kutular` (A): **bütün** kutular (`veri yok` olanlar dahil; bugünkü düzende araç her kutuya gider), optimize rota.
+- `sadece_toplanmali` (B): asıl rota.
+- `sure_verimliligi_yuzde` = (A − B) / A × 100, süreye göre. `mesafe_verimliligi_yuzde` aynı hesabın mesafeyle yapılanı. `hedefe_ulasildi`: süre verimliliği ≥ %30 mu.
+- `numara_sirasi`: bütün kutular numara sırasıyla (kutu1 → kutu10). Üçüncü bilgi olarak verilir.
+- Verimlilik o anki doluluğa göre hesaplanır. Toplanacak kutu yoksa %100 olur (tur gerekmiyor). Bütün kutular toplanmalıysa %0 olur. 14 günlük ortalama Aşama 8'deki rapora eklenecek.
+
+**Hata kodları:** Yok. Yol dosyası okunamazsa bile 200 döner ve kuş uçuşu kullanılır.
+
+---
+
 ## Simülatör (sanal kutular)
 
 `kutu2`–`kutu10` sanal kutulardır (`gercek = 0`), verileri simülasyondur. Simülatör bir kutu veritabanında yoksa onu `simulator.py`'deki koordinatıyla ekler. Var olan kutunun konumuna dokunmaz, yani `PUT /kutular/{kutu_id}` ile yapılan değişiklik korunur.

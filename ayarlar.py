@@ -40,6 +40,13 @@ UC_BAGLAMA_ESIGI_M = 3
 # bu yüzden şimdilik en kısa süreli yol = en kısa yol. Kuş uçuşu yedeğinde de bu hız kullanılır.
 ARAC_HIZI_KMSA = 20
 
+# OR-Tools'a her rota çözümü için verilen arama süresi (saniye). GET /rota'da 4 çözüm yapılır
+# (2 kapı × "sadece toplanmalı" ve "bütün kutular"), yani istek yaklaşık 4 × bu kadar sürer.
+ROTA_ARAMA_SURESI_SN = 0.2
+
+# Afişteki hedef: toplama rotası verimliliği en az %30.
+ROTA_VERIMLILIK_HEDEFI = 30
+
 # Kampüs kapıları (toplama aracı bir kapıdan girer, aynı kapıdan çıkar; "depo" yerine).
 # Bu değerler sadece ilk kurulumda veritabanına yazılır; sonra PUT /kapilar/{kapi_id} ile değişir.
 # (kapi_id, ad, enlem, boylam)

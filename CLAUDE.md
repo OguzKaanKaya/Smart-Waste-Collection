@@ -201,10 +201,30 @@ Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
     - El hesaplı küçük ağ: 1 m boşluk bağlandı, ortadan kesişme bağlanmadı ve uyarıldı, kopuk yol uyarıldı, ulaşılamayan noktaya kuş uçuşu kullanıldı, aynı kenarda iki nokta.
     - Gerçek ağ (2 kapı ve 10 kutu): matris simetrik, süre = mesafe / hız, üçgen eşitsizliği sağlanıyor, kuş uçuşundan kısa yol yok. Çizgi yolların üstünde (en fazla 0,37 m sapma, bağlantı boşlukları), çizgi uzunluğu mesafeye eşit. Bağımsız bir Dijkstra ile aynı sonuç.
     - API: `/yol-agi`, dosyaya kopuk ve kesişen yol eklenince uyarılar, bozuk dosyada 503 ve kuş uçuşuna dönüş, geri yükleme.
-  - Gözlem: yol mesafesi kuş uçuşunun ortalama 1,68 katı. En uç durum kutu4–kutu8: kuş uçuşu ~150 m, yol 868 m (oran 5,8). Kutu4 Yol 11'de, kutu8 Yol 19'da; aralarında doğrudan bağlantı yok. Oğuz'a soruldu.
+  - Gözlem: yol mesafesi kuş uçuşunun ortalama 1,68 katı. En uç durum kutu4–kutu8: kuş uçuşu ~150 m, yol 868 m (oran 5,8).
+    - Oğuz onayladı: Yol 11 ile Yol 19 arasında gerçekte de geçiş yok.
+    - Hesaplanan güzergâh Yol 11 → 4 → 15 → 6 → 30 → 23 → 21 → 7 → 9 → 19 (868 m). Oğuz'un tarif ettiği Yol 4 → 15 → 9 → 19 güzergâhı 1133 m.
+    - Oğuz onayladı: dosyadaki **bütün yollar araca uygun**, `"arac": false` işaretine şimdilik gerek yok.
   - README: koordinat sırası tablosu (API alanları ve çizgiler `[enlem, boylam]`, GeoJSON `[boylam, enlem]`) ve `GET /yol-agi` eklendi.
   - Raporda belirtilecek sınırlamalar: kavşakta yavaşlama ve geri dönüş manevrası hesaba katılmıyor, hız her yolda aynı.
-- Sıradaki iş: 7c (rota: OR-Tools, en yakın komşu, iki kapıdan kısa olanı, verimlilik karşılaştırması).
+- **Aşama 7c tamamlandı ve test edildi (rota):**
+  - `rota.py` (iskeletin yerine):
+    - `en_yakin_komsu` → `ortools_iyilestir` (yönlendirilmiş yerel arama, başlangıç olarak en yakın komşu turu, süre 0,1 sn hassasiyetle). 0–2 durakta OR-Tools çalıştırılmaz.
+    - Her kapı için çözülür, toplam süresi kısa olan kapı seçilir (eşitlikte ilk kapı). Optimizasyon süreye göre.
+  - `ortools==9.15.6755` kuruldu. `ayarlar.py`: `ROTA_ARAMA_SURESI_SN = 0.2`, `ROTA_VERIMLILIK_HEDEFI = 30`.
+  - `GET /rota` (parametresiz, her istekte yeniden, ~0,5–1 sn):
+    - Rota: kapı, `duraklar` (sıra, doluluk, `yola_uzaklik_m`, varışa kadar süre/mesafe), `ayaklar` (`kus_ucusu` işaretli), `cizgi` (`[enlem, boylam]`), `uyarilar`, `yontem`.
+    - Toplanacak kutu yoksa `mesaj: "Toplanacak kutu yok"` ve boş rota.
+    - `karsilastirma`: iki kapının toplamları, en yakın komşu turu, `ortools_iyilestirme_yuzde`.
+    - `verimlilik`: A = `tum_kutular` (**"veri yok" dahil**, Oğuz'un kararı: bugünkü düzende araç her kutuya gider), B = `sadece_toplanmali` (asıl rota), `sure_verimliligi_yuzde` = (A−B)/A×100, `mesafe_verimliligi_yuzde`, `hedefe_ulasildi` (≥ %30), üçüncü bilgi `numara_sirasi`. Toplanacak kutu yoksa verimlilik %100, hepsi doluysa %0.
+  - Testler, hepsi geçti:
+    - **OR-Tools, Held-Karp (kesin çözüm) ile karşılaştırıldı:** gerçek veride 44 durum (2 kapı × alt kümeler, 3–10 kutu) ve 30 rastgele 10 duraklı matris, hepsinde kesin en iyi tur bulundu. En yakın komşu tek başına ortalama %4–9, en çok %31 uzun.
+    - Senaryolar (doluluk taklit edilerek): veri yok, hepsi %50, tam %70, 2 kutu, "veri yok" kutularla karışık, hepsi dolu, yol dosyası yok (kuş uçuşu ve uyarı). Toplamlar tutarlı, kapı seçimi doğru.
+    - Kapı B sadece kutu4, kutu7 ve kutu9 için daha yakın. Sadece bu kutular doluyken Kapı B seçiliyor, test edildi.
+    - API: `GET /rota` 200, 0,49 sn, iki istek aynı sonucu veriyor.
+  - Şu anki veride (sadece kutu6 toplanmalı): rota Kapı A → kutu6 → Kapı A, 155,9 sn / 866 m. Bütün kutular 458,7 sn / 2548 m, numara sırası 1059 sn / 5885 m. Süre verimliliği %66.
+  - README: `GET /rota` bölümü (alanlar, verimlilik tanımı) eklendi.
+- **Aşama 7 tamamlandı.** Sıradaki iş: Aşama 8 (rapor: `GET /rapor`; 14 günlük tur başına ortalama verimlilik dahil).
 
 ## 8. Benimle çalışma tercihlerim
 - Türkçe, samimi konuş. Cevaplar kısa-orta uzunlukta olsun, çok uzun olmasın (ayrıntı istersem söylerim).
