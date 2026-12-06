@@ -1,31 +1,88 @@
+import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from analiz import dolum_hizi_ozeti, ortalamalar
-from db import kutu_var_mi, olcum_ekle, olcumleri_getir, tablolari_olustur
+from db import (
+    kapi_getir,
+    kapi_konum_guncelle,
+    kapilari_getir,
+    kutu_ekle,
+    kutu_getir,
+    kutu_konum_guncelle,
+    kutu_var_mi,
+    kutulari_son_olcumle_getir,
+    olcum_ekle,
+    olcumleri_getir,
+    tablolari_olustur,
+)
 from durum import TOPLANMALI, kutulari_durumla_getir
+from konum import (
+    KonumVerisiHatasi,
+    degisince,
+    en_yakin_yol,
+    kapi_konum_hatasi,
+    konum_uyarilari,
+    kutu_konum_hatasi,
+    sinir_geojson,
+)
 
 VARSAYILAN_GECMIS = timedelta(hours=24)
 VARSAYILAN_ANALIZ_GUN = 14
 
 
+logger = logging.getLogger("uvicorn.error")
+
+
+def konum_uyarilarini_yaz():
+    # Açılışta ve sınır/yol dosyası değişince: kayıtlı kutu ve kapı konumları hâlâ uygun mu?
+    try:
+        uyarilar = konum_uyarilari(kutulari_son_olcumle_getir(), kapilari_getir())
+    except KonumVerisiHatasi as hata:
+        logger.warning("Konum kontrolü yapılamadı: %s", hata)
+        return
+    for uyari in uyarilar:
+        logger.warning("Konum uyarısı: %s", uyari)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     tablolari_olustur()
+    konum_uyarilarini_yaz()
+    degisince(konum_uyarilarini_yaz)
     yield
 
 
 app = FastAPI(title="P13 - Akıllı Kampüs Atık Toplama API", lifespan=lifespan)
 
 
+@app.exception_handler(KonumVerisiHatasi)
+def konum_verisi_hatasi(request: Request, hata: KonumVerisiHatasi):
+    return JSONResponse(status_code=503, content={"detail": f"Konum verisi kullanılamıyor: {hata}"})
+
+
 class OlcumGiris(BaseModel):
     # Gövdede başka alan (ör. zaman) gelirse yok sayılır; zamanı sunucu yazar.
     kutu_id: str
     doluluk: float = Field(ge=0, le=100)
+
+
+class KonumGiris(BaseModel):
+    enlem: float = Field(ge=-90, le=90)
+    boylam: float = Field(ge=-180, le=180)
+
+
+class KutuGiris(KonumGiris):
+    # kutu_id adreste kullanıldığı için sadece harf, rakam, "_" ve "-" olabilir.
+    kutu_id: str = Field(min_length=1, max_length=50, pattern=r"^[A-Za-z0-9_-]+$")
+    ad: str = Field(min_length=1, max_length=100)
+    tur: str = Field("genel", min_length=1, max_length=50)
+    gercek: bool = False
 
 
 @app.get("/")
@@ -36,6 +93,16 @@ def kok():
 def kutu_kontrol(kutu_id):
     if not kutu_var_mi(kutu_id):
         raise HTTPException(status_code=404, detail="Kutu bulunamadı")
+
+
+def konum_kontrol(hata):
+    if hata:
+        raise HTTPException(status_code=422, detail=hata)
+
+
+def konumlu_cevap(kayit):
+    # Kutu veya kapı kaydı + en yakın yol bilgisi.
+    return {**kayit, "en_yakin_yol": en_yakin_yol(kayit["enlem"], kayit["boylam"])}
 
 
 def yerel_saat(an):
@@ -54,6 +121,45 @@ def olcum_al(giris: OlcumGiris):
 @app.get("/kutular")
 def kutular():
     return kutulari_durumla_getir()
+
+
+@app.post("/kutular", status_code=201)
+def kutu_ekle_ucu(giris: KutuGiris):
+    # Yeni kutu. Konum kampüs içinde ve yola yakın olmalı (422); kutu_id zaten varsa 409.
+    konum_kontrol(kutu_konum_hatasi(giris.enlem, giris.boylam))
+    if not kutu_ekle(giris.kutu_id, giris.ad, giris.tur, giris.enlem, giris.boylam, int(giris.gercek)):
+        raise HTTPException(status_code=409, detail="Bu kutu_id zaten var")
+    return konumlu_cevap(kutu_getir(giris.kutu_id))
+
+
+@app.put("/kutular/{kutu_id}")
+def kutu_konum_ucu(kutu_id: str, giris: KonumGiris):
+    # Kutunun konumunu değiştirir (diğer bilgileri ve ölçümleri aynı kalır).
+    kutu_kontrol(kutu_id)
+    konum_kontrol(kutu_konum_hatasi(giris.enlem, giris.boylam))
+    kutu_konum_guncelle(kutu_id, giris.enlem, giris.boylam)
+    return konumlu_cevap(kutu_getir(kutu_id))
+
+
+@app.get("/kapilar")
+def kapilar():
+    return [konumlu_cevap(k) for k in kapilari_getir()]
+
+
+@app.put("/kapilar/{kapi_id}")
+def kapi_konum_ucu(kapi_id: str, giris: KonumGiris):
+    # Kapı kampüs sınırı kontrolünden muaf, ama yol ağının üzerinde olmalı (422).
+    if kapi_getir(kapi_id) is None:
+        raise HTTPException(status_code=404, detail="Kapı bulunamadı")
+    konum_kontrol(kapi_konum_hatasi(giris.enlem, giris.boylam))
+    kapi_konum_guncelle(kapi_id, giris.enlem, giris.boylam)
+    return konumlu_cevap(kapi_getir(kapi_id))
+
+
+@app.get("/kampus-siniri")
+def kampus_siniri():
+    # Sınır dosyası olduğu gibi (GeoJSON; koordinat sırası [boylam, enlem]).
+    return sinir_geojson()
 
 
 @app.get("/uyarilar")

@@ -19,7 +19,23 @@ TOPLAMA_SAATLERI = (8, 16)
 # SQLite veritabanı dosyası.
 DB_YOLU = "atik.db"
 
-# Depo (toplama aracının çıkış noktası) konumu.
-# GEÇİCİ: kampüsün yaklaşık konumu, ekip karar verince güncellenecek.
-DEPO_ENLEM = 40.9470
-DEPO_BOYLAM = 29.3790
+# Kampüs sınırı (GeoJSON çokgen, koordinat sırası [boylam, enlem]). Sadece kutu konum kontrolü için.
+SINIR_DOSYASI = "kampus_siniri.geojson"
+
+# Kampüs yolları (GeoJSON çizgiler, her yolda yol_no ve ad). Aracın kullandığı yol ağı.
+YOL_DOSYASI = "kampus_yollari.geojson"
+# İki dosya her istekte kontrol edilir, değişmişse API yeniden başlatılmadan tekrar okunur.
+
+# Kutu en yakın yola en fazla bu kadar uzak olabilir (metre); uzaksa POST/PUT 422 döner.
+KUTU_YOL_MAKS_UZAKLIK_M = 30
+
+# Kapı yol ağının üzerinde olmalı: en yakın yola en fazla bu kadar uzak olabilir (metre).
+KAPI_YOL_MAKS_UZAKLIK_M = 3
+
+# Kampüs kapıları (toplama aracı bir kapıdan girer, aynı kapıdan çıkar; "depo" yerine).
+# Bu değerler sadece ilk kurulumda veritabanına yazılır; sonra PUT /kapilar/{kapi_id} ile değişir.
+# (kapi_id, ad, enlem, boylam)
+BASLANGIC_KAPILARI = [
+    ("kapiA", "Kapı A", 40.951631, 29.393178),
+    ("kapiB", "Kapı B", 40.950478, 29.392188),
+]

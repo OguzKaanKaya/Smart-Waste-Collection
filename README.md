@@ -33,6 +33,14 @@ Not: Tam %70 de `toplanmalı` sayılır.
 
 **Kutular:** `kutu1` gerçek kutudur (`gercek: 1`). `kutu2`–`kutu10` sanal kutulardır (`gercek: 0`), verileri simülasyondur.
 
+**Konum kuralları:**
+- **Kampüs sınırı** `kampus_siniri.geojson` dosyasında (OpenStreetMap'ten alındı). Sadece kutuların konum kontrolü için kullanılır.
+- **Yollar** `kampus_yollari.geojson` dosyasında. Her yolun bir numarası var (`yol_no`, `ad`: `"Yol 7"` gibi). Hata mesajlarında yollar bu numarayla anılır.
+- **Kutu** konumu kampüs sınırının içinde (sınırın tam üstü içeride sayılır) ve en yakın yola en fazla **30 m** uzakta olmalı.
+- **Kapılar:** Toplama aracı kapıdan girer, kutuları toplar, aynı kapıdan çıkar (depo yerine). İki kapı var: `kapiA` ve `kapiB`. Kapılar sınır kontrolünden muaf, ama yol ağının üzerinde olmalı (en yakın yola en fazla **3 m**).
+- İki dosya değişince API yeniden başlatmadan yeni hâli kullanılır. API açılırken ve dosya değişince, kurallara uymayan kayıtlı kutu ve kapılar için terminale uyarı yazılır.
+- Koordinatlar ondalık derece: `enlem` (örneğin `40.95`) ve `boylam` (örneğin `29.39`). GeoJSON dosyalarında sıra tersidir: `[boylam, enlem]`.
+
 **Zaman:**
 - Format: `YYYY-MM-DDTHH:MM:SS`, örneğin `2026-12-06T18:00:00`. Yerel saat, saat dilimi bilgisi yok.
 - Ölçümün zamanını **sunucu** yazar. Ölçüm gönderirken zaman gönderilmez, gönderilirse yok sayılır.
@@ -48,7 +56,8 @@ Not: Tam %70 de `toplanmalı` sayılır.
 **Ortalamalar:** Önce her kutunun kendi ortalaması alınır, sonra kutular arasında ortalama yapılır. Böylece sık ölçüm gönderen bir kutu sonucu tek başına belirlemez.
 
 **Hata cevapları:**
-- `404` ve `422` (bizim kontrolümüz): `{"detail": "açıklama"}`
+- `404`, `409` ve `422` (bizim kontrolümüz): `{"detail": "açıklama"}`
+- `503`: Kampüs sınırı veya yol dosyası yok ya da bozuk. Sadece konum kullanan uç noktalarda (kutu ekleme/taşıma, kapılar, kampüs sınırı) döner, örneğin `{"detail":"Konum verisi kullanılamıyor: kampus_siniri.geojson bulunamadı"}`.
 - `422` (parametre veya gövde biçimi hatalı): `detail` bir listedir. Her elemanda hatalı alanın yeri (`loc`) ve mesajı (`msg`) bulunur. Örnek:
 
 ```json
@@ -124,8 +133,8 @@ Tüm kutuları son ölçümleri ve durumlarıyla birlikte listeler. Harita ve an
 
 ```json
 [
-  {"kutu_id":"kutu1","ad":"Kutu 1","tur":"genel","enlem":40.9475,"boylam":29.38,"gercek":1,"doluluk":null,"zaman":null,"durum":"veri yok"},
-  {"kutu_id":"kutu6","ad":"Sanal Kutu 6","tur":"genel","enlem":40.94656,"boylam":29.38128,"gercek":0,"doluluk":70.8,"zaman":"2026-12-06T18:00:00","durum":"toplanmalı"}
+  {"kutu_id":"kutu1","ad":"Kutu 1","tur":"genel","enlem":40.951911,"boylam":29.390627,"gercek":1,"doluluk":null,"zaman":null,"durum":"veri yok"},
+  {"kutu_id":"kutu6","ad":"Sanal Kutu 6","tur":"genel","enlem":40.953426,"boylam":29.392003,"gercek":0,"doluluk":70.8,"zaman":"2026-12-06T18:00:00","durum":"toplanmalı"}
 ]
 ```
 
@@ -153,7 +162,7 @@ Sadece `toplanmalı` durumundaki kutuları (son ölçümü %70 veya üstü) list
 **Örnek cevap (200):**
 
 ```json
-[{"kutu_id":"kutu6","ad":"Sanal Kutu 6","tur":"genel","enlem":40.94656,"boylam":29.38128,"gercek":0,"doluluk":70.8,"zaman":"2026-12-06T18:00:00","durum":"toplanmalı"}]
+[{"kutu_id":"kutu6","ad":"Sanal Kutu 6","tur":"genel","enlem":40.953426,"boylam":29.392003,"gercek":0,"doluluk":70.8,"zaman":"2026-12-06T18:00:00","durum":"toplanmalı"}]
 ```
 
 **Hata kodları:** Yok.
@@ -316,9 +325,147 @@ Kutuları ortalama dolum hızına göre, **en hızlı dolan önce** olacak şeki
 
 ---
 
+### POST /kutular
+
+Yeni kutu ekler.
+
+**Gövde (JSON):**
+
+| Alan | Zorunlu | Değer |
+|---|---|---|
+| `kutu_id` | Evet | Yeni kimlik. Sadece harf, rakam, `_` ve `-` (en fazla 50 karakter), örneğin `"kutu11"` |
+| `ad` | Evet | Kutunun adı, örneğin `"Kutu 11"` |
+| `enlem`, `boylam` | Evet | Konum (bkz. Konum kuralları) |
+| `tur` | Hayır | Atık türü, varsayılan `"genel"` |
+| `gercek` | Hayır | `true` gerçek kutu, `false` sanal kutu. Varsayılan `false` |
+
+**Örnek istek:**
+
+```
+POST http://127.0.0.1:8000/kutular
+Content-Type: application/json
+
+{"kutu_id": "test3", "ad": "T3", "tur": "geri_donusum", "gercek": true, "enlem": 40.950623, "boylam": 29.388827}
+```
+
+**Örnek cevap (201):** Eklenen kutu ve en yakın yol (`mesafe_m`: metre) döner.
+
+```json
+{"kutu_id":"test3","ad":"T3","tur":"geri_donusum","enlem":40.950623,"boylam":29.388827,"gercek":1,"en_yakin_yol":{"yol_no":11,"ad":"Yol 11","mesafe_m":6.0}}
+```
+
+**Hata kodları:**
+
+| Kod | Ne zaman |
+|---|---|
+| `409` | `kutu_id` zaten var: `{"detail":"Bu kutu_id zaten var"}` |
+| `422` | Konum kampüs dışında: `{"detail":"Konum kampüs sınırı dışında"}` |
+| `422` | Yola uzak: `{"detail":"Konum en yakın yoldan 30 m'den uzak (en yakın: Yol 11, 49.6 m)"}` |
+| `422` | Zorunlu alan eksik, `kutu_id` biçimi hatalı, `enlem` −90…90 / `boylam` −180…180 dışında. |
+| `503` | Sınır veya yol dosyası okunamıyor. |
+
+---
+
+### PUT /kutular/{kutu_id}
+
+Bir kutunun konumunu değiştirir. Kutunun diğer bilgileri ve ölçümleri aynı kalır.
+
+**Gövde (JSON):** `enlem` ve `boylam` (ikisi de zorunlu).
+
+**Örnek istek:**
+
+```
+PUT http://127.0.0.1:8000/kutular/kutu3
+Content-Type: application/json
+
+{"enlem": 40.951534, "boylam": 29.386647}
+```
+
+**Örnek cevap (200):** Güncellenen kutu ve en yakın yol döner.
+
+```json
+{"kutu_id":"kutu3","ad":"Sanal Kutu 3","tur":"genel","enlem":40.951534,"boylam":29.386647,"gercek":0,"en_yakin_yol":{"yol_no":19,"ad":"Yol 19","mesafe_m":5.7}}
+```
+
+**Hata kodları:**
+
+| Kod | Ne zaman |
+|---|---|
+| `404` | Kutu yok: `{"detail":"Kutu bulunamadı"}` |
+| `422` | Konum kampüs dışında veya yola 30 m'den uzak (mesajlar `POST /kutular` ile aynı). `enlem`/`boylam` eksik ya da aralık dışında. |
+| `503` | Sınır veya yol dosyası okunamıyor. |
+
+---
+
+### GET /kapilar
+
+Kampüs kapılarını listeler. Toplama aracı bir kapıdan girip aynı kapıdan çıkar.
+
+**Parametreler:** Yok.
+
+**Örnek istek:** `GET http://127.0.0.1:8000/kapilar`
+
+**Örnek cevap (200):**
+
+```json
+[
+  {"kapi_id":"kapiA","ad":"Kapı A","enlem":40.951631,"boylam":29.393178,"en_yakin_yol":{"yol_no":1,"ad":"Yol 1","mesafe_m":0.0}},
+  {"kapi_id":"kapiB","ad":"Kapı B","enlem":40.950478,"boylam":29.392188,"en_yakin_yol":{"yol_no":12,"ad":"Yol 12","mesafe_m":0.0}}
+]
+```
+
+**Hata kodları:** `503` (yol dosyası okunamıyor).
+
+---
+
+### PUT /kapilar/{kapi_id}
+
+Bir kapının konumunu değiştirir. Kapı kampüs sınırının dışında olabilir, ama yol ağının üzerinde olmalı.
+
+**Gövde (JSON):** `enlem` ve `boylam` (ikisi de zorunlu).
+
+**Örnek istek:**
+
+```
+PUT http://127.0.0.1:8000/kapilar/kapiA
+Content-Type: application/json
+
+{"enlem": 40.951631, "boylam": 29.393178}
+```
+
+**Örnek cevap (200):** Güncellenen kapı ve en yakın yol döner (alanlar `GET /kapilar` ile aynı).
+
+**Hata kodları:**
+
+| Kod | Ne zaman |
+|---|---|
+| `404` | Kapı yok: `{"detail":"Kapı bulunamadı"}` |
+| `422` | Yol üzerinde değil: `{"detail":"Kapı yol ağının üzerinde değil (en yakın: Yol 23, 6.0 m; en fazla 3 m olabilir)"}`. `enlem`/`boylam` eksik ya da aralık dışında. |
+| `503` | Yol dosyası okunamıyor. |
+
+---
+
+### GET /kampus-siniri
+
+Kampüs sınırını haritada çizmek için `kampus_siniri.geojson` dosyasını olduğu gibi döner (GeoJSON `FeatureCollection`, içinde tek `Polygon`). **Dikkat:** GeoJSON'da koordinat sırası `[boylam, enlem]`.
+
+**Parametreler:** Yok.
+
+**Örnek istek:** `GET http://127.0.0.1:8000/kampus-siniri`
+
+**Örnek cevap (200):** 29 köşeden 2'si gösteriliyor.
+
+```json
+{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"ad":"İstanbul Okan Üniversitesi kampüs sınırı","kaynak":"OpenStreetMap way 246596928"},"geometry":{"type":"Polygon","coordinates":[[[29.3864611,40.9516061],[29.3872899,40.9500169]]]}}]}
+```
+
+**Hata kodları:** `503` (sınır dosyası okunamıyor).
+
+---
+
 ## Simülatör (sanal kutular)
 
-`kutu2`–`kutu10` sanal kutulardır (`gercek = 0`), verileri simülasyondur.
+`kutu2`–`kutu10` sanal kutulardır (`gercek = 0`), verileri simülasyondur. Simülatör bir kutu veritabanında yoksa onu geçici koordinatıyla ekler. Var olan kutunun konumuna dokunmaz, yani `PUT /kutular/{kutu_id}` ile yapılan değişiklik korunur.
 
 **Geçmiş veri** (son 14 günün saatlik verisi, veritabanına doğrudan yazılır):
 

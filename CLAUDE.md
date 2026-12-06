@@ -46,13 +46,17 @@ Bu dosya, Claude Code için proje bağlamıdır. Önceki sohbetin özeti; API'yi
 - Rota ve analiz için diğer kutular **sahte (sanal) veriyle simüle edilecek**. Veritabanında her kutu `gercek` / `sanal` diye işaretlenecek. Raporda sahte kutuların simülasyon olduğu belirtilecek.
 - **Uyarı eşiği: %70.** Doluluk %70 ve üstü olunca kutu "toplanmalı" durumuna geçer ve toplayıcılar uyarılır. Eşik kodda tek bir sabitte tutulacak.
 - Teknoloji: **Python, FastAPI, SQLite**. Rota için OR-Tools.
-- Rota mesafesi ilk sürümde kuş uçuşu (Haversine). Gerçek yol ağı kullanılmadığı raporda belirtilecek.
+- ~~Rota mesafesi ilk sürümde kuş uçuşu (Haversine).~~ **Değişti (Aşama 7):** Rota "Google Maps mantığında", gerçek kampüs yollarında ve **süreye göre** optimize edilir. Mesafe de verilir, rota her istekte yeniden hesaplanır, yol çizgisi (koordinat listesi) döner. Yol ağı kurulamazsa ya da bir kutuya yol bulunamazsa kuş uçuşuna dönülür ve cevapta belirtilir.
+- **Yol ağı:** OSMnx kullanılmıyor (OSM'de kampüs içi yollar eksikti). Oğuz'un geojson.io'da düzenlediği `kampus_yollari.geojson` kullanılır. 32 yol, ~3,5 km, hepsi `highway=service`, hepsi çift yönlü, her yolda `yol_no` ve `ad` ("Yol 7"). Raporlarda ve uyarılarda yollar **bu numarayla** anılır. Ağ her açılışta dosyadan kurulur; dosya değişince yeniden okunur. Yollar sınırda kesilmez, dosyadaki hâli kullanılır. Araç **bütün yollara ulaşabilmeli**; depodan (kapıdan) ulaşılamayan yol varsa uyarı verilir (7b).
+- **Kampüs sınırı:** `kampus_siniri.geojson` (OSM way 246596928, 29 köşe, ~13,2 ha). **Sadece kutuların konum kontrolü** için kullanılır.
+- **Depo yerine kapılar:** Araç bir kapıdan girer, kutuları toplar, **aynı kapıdan** çıkar. İki kapı: Kapı A (40.951631, 29.393178; Yol 1–2 birleşimi) ve Kapı B (40.950478, 29.392188; Yol 12'nin dış ucu). Rota her seferinde ikisini de dener, kısa olanı seçer. Kapılar sınır kontrolünden muaf ama yol ağının üzerinde olmalı.
+- Araç hızı 20 km/sa (dosyada hız bilgisi yok; bu yüzden şimdilik en kısa süre = en kısa mesafe). Kütüphaneler: `shapely` (konum), `networkx` (yol ağı), OR-Tools (7c).
+- Rota verimliliği: ana karşılaştırma "tüm kutular optimize" vs "sadece toplanmalı optimize"; numara sırasıyla rota üçüncü bilgi. 14 günlük tur başına ortalama verimlilik Aşama 8'de.
 
 ## 4. Açık kararlar (ekiple konuşulacak)
 - ESP32 veriyi API'ye nasıl gönderecek: doğrudan HTTP POST mu, MQTT mi? (HTTP daha basit, MQTT afişteki IoT ağına daha uygun.)
 - "Taşma" tanımı: öneri doluluk %100. Ekip karar verecek.
-- Depo (toplama aracının çıkış noktası) konumu.
-- Sanal kutuların koordinatları (kampüs içinde yaklaşık 8–10 nokta).
+- Kutu koordinatları: şu an **geçici** (kampüs içinde, yol kenarında). Oğuz kontrol edecek.
 
 ## 5. Teknik mimari
 ESP32 + ultrasonik sensör (HC-SR04) → Wi-Fi → (MQTT broker veya doğrudan HTTP) → Python backend → SQLite → REST API → web/mobil panel.
@@ -60,6 +64,7 @@ ESP32 + ultrasonik sensör (HC-SR04) → Wi-Fi → (MQTT broker veya doğrudan H
 Veritabanı:
 - `kutu`: kutu_id, ad, tür, enlem, boylam, gercek (1/0)
 - `olcum`: id, kutu_id, doluluk (0–100), zaman (sunucu kayıt anında yazar)
+- `kapi`: kapi_id, ad, enlem, boylam (araç giriş/çıkış noktaları, depo yerine)
 
 ## 6. API yol haritası (afişe göre)
 1. **Hazırlık:** proje klasörü, sanal ortam, FastAPI + uvicorn. Dosyalar: `db.py`, `main.py`, `simulator.py`, `rota.py`. Eşik sabiti (%70).
@@ -68,7 +73,10 @@ Veritabanı:
 4. **Gerçek zamanlı izleme:** `GET /kutular` (son ölçüm, konum, durum: toplanmalı/normal), `GET /uyarilar` (%70 üstü kutular).
 5. **Sahte kutular ve simülatör:** 8–10 sanal kutu, simülatör doluluğu yavaş yavaş artırır, %100'e yaklaşınca toplandı sayıp düşürür, kutular farklı hızda dolar.
 6. **Geçmiş ve analiz:** `GET /kutular/{id}/gecmis`, saatlik ve günlük ortalama doluluk uç noktaları.
-7. **Rota (`GET /rota`):** depo + toplanmalı kutular, Haversine mesafe matrisi, önce en yakın komşu, sonra OR-Tools; çıktı: kutu sırası ve toplam mesafe. Sabit rota (tüm kutular) ile optimize rota karşılaştırması → rota verimliliği (≥ %30 hedefi).
+7. **Rota (`GET /rota`):** üç alt adım.
+   - **7a – Konum yönetimi:** `kampus_siniri.geojson`, `POST /kutular`, `PUT /kutular/{id}`, `GET /kapilar`, `PUT /kapilar/{id}`, `GET /kampus-siniri`. Kutu sınır dışında veya yola 30 m'den uzaksa 422.
+   - **7b – Yol ağı:** `kampus_yollari.geojson`'dan ağ (networkx), uçlar 3 m içinde bağlanır, süre/mesafe matrisi, yol çizgisi, kuş uçuşu yedeği, ulaşılamayan yol uyarısı.
+   - **7c – Rota:** kapı + toplanmalı kutular, en yakın komşu + OR-Tools (süreye göre), iki kapıdan kısa olanı, verimlilik karşılaştırması (≥ %30 hedefi).
 8. **Rapor (`GET /rapor`):** ölçüm sayısı, toplanan kutu sayısı, rota mesafeleri, taşma oranı, sistem çalışma süresi. Çevresel/ekonomik hesabı diğer mühendisler yapacak, API rakam sağlayacak.
 9. **Web/mobil hazırlığı:** CORS, ağdaki arkadaşlara erişim, `/docs` sayfasını paylaşma.
 10. **Prototiple bağlama:** HTTP veya MQTT (açık karar), o zamana kadar simülatör.
@@ -159,7 +167,24 @@ Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
   - Örnekler çalışan API'ye karşı otomatik doğrulandı: 11 JSON bloğu geçerli, 9 GET ve 1 POST örneği, 16 hata durumu. `POST` örneği yedek üzerinde denendi, veritabanı geri yüklendi.
   - **Yeni uç nokta eklenince veya değişince bu bölüm de güncellenmeli.**
 - Not (Aşama 10 için): Kısa aralıklı ölçümlerde sensör gürültüsü dolum hızını şişirebilir. README örneği hazırlanırken 9 sn arayla gönderilen %45,5 → %46 ölçümleri `kutu1` için 200 puan/saat verdi. ESP32 bağlanınca gerçek veride kontrol edilmeli.
-- Sıradaki iş: Aşama 7 (rota: `GET /rota`, Haversine, en yakın komşu + OR-Tools, sabit rota karşılaştırması).
+- **Aşama 7a tamamlandı ve test edildi (konum yönetimi):**
+  - Yeni `konum.py`: sınır ve yol dosyalarını okur (shapely), dosya değişince (değişme zamanına bakarak) yeniden okur. Mesafeler metre (kampüs çevresinde düzleme izdüşüm; Haversine ile farkı ≤0,1 m).
+  - `ayarlar.py`: `DEPO_ENLEM/BOYLAM` kaldırıldı. Yerine `SINIR_DOSYASI`, `YOL_DOSYASI`, `KUTU_YOL_MAKS_UZAKLIK_M = 30`, `KAPI_YOL_MAKS_UZAKLIK_M = 3`, `BASLANGIC_KAPILARI` (sadece ilk kurulumda yazılır).
+  - `db.py`: `kapi` tablosu; `kutu_getir`, `kutu_ekle` (sadece ekler, varsa dokunmaz), `kutu_konum_guncelle`, `kapilari_getir`, `kapi_getir`, `kapi_konum_guncelle`. `kutu_ekle_veya_guncelle` kaldırıldı.
+  - Uç noktalar:
+    - `POST /kutular` → 201. Gövde: `kutu_id` (harf/rakam/_/-), `ad`, `enlem`, `boylam`, `tur` ("genel"), `gercek` (false). Hatalar: 409 (aynı id), 422 ("Konum kampüs sınırı dışında" / "Konum en yakın yoldan 30 m'den uzak (en yakın: Yol 11, 49.6 m)").
+    - `PUT /kutular/{kutu_id}` (sadece konum): 404, 422.
+    - `GET /kapilar`, `PUT /kapilar/{kapi_id}` (sınırdan muaf, yola ≤3 m; 404, 422).
+    - `GET /kampus-siniri` (GeoJSON olduğu gibi).
+    - Cevaplarda `en_yakin_yol` (`yol_no`, `ad`, `mesafe_m`).
+    - Sınır/yol dosyası yok ya da bozuksa konum kullanan uç noktalar 503 döner, diğerleri çalışır.
+  - Açılışta ve dosya değişince kurallara uymayan kutu/kapı için terminale "Konum uyarısı" yazılır.
+  - Simülatör artık kutuyu sadece yoksa ekler; API'den değiştirilen konumun üzerine yazmaz.
+  - Kutular kampüs içine taşındı (**GEÇİCİ**, `PUT` ile; ölçümler korundu): yol kenarında (~6 m), en kısa kutu arası 107 m (kutu5–kutu10). Kutu → en yakın yol: kutu1 Yol 23, kutu2 Yol 15, kutu3 Yol 19, kutu4 Yol 11, kutu5 Yol 15, kutu6 Yol 15, kutu7 Yol 4, kutu8 Yol 19, kutu9 Yol 5, kutu10 Yol 31.
+  - Testler: 21 uç nokta testi (geçerli/409/422 sınır dışı/422 yola uzak/yol üstü ama sınır dışı/biçim hataları/404/kapı muafiyeti), dosya yeniden okuma, bozuk/eksik dosya (503) ve geri dönüş, `yol_no` tekrarı, sınırın tam üstündeki nokta (içeride), sıfırdan veritabanı, simülatörün konumu korumaması. Hepsi geçti.
+  - README API Referansı'na konum kuralları, 409/503 ve 5 yeni uç nokta eklendi.
+- Yol dosyası analizi (7b için): 1 m eşikte ağ tek parça. 26 "kesişme" aslında uçların 0,1–1,4 m taşması. Çıkmaz uçlar gerçek (Yol 32: ağaçlar var). Yol 1, 2 ve 12'nin 83 m'si sınır dışında (kapılara giden kısım), kesilmeyecek.
+- Sıradaki iş: Oğuz kutu koordinatlarını kontrol edecek, sonra 7b (yol ağı).
 
 ## 8. Benimle çalışma tercihlerim
 - Türkçe, samimi konuş. Cevaplar kısa-orta uzunlukta olsun, çok uzun olmasın (ayrıntı istersem söylerim).

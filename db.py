@@ -2,7 +2,7 @@ import sqlite3
 from contextlib import closing
 from datetime import datetime
 
-from ayarlar import DB_YOLU
+from ayarlar import BASLANGIC_KAPILARI, DB_YOLU
 
 
 def baglanti():
@@ -34,12 +34,25 @@ def tablolari_olustur():
                 zaman    TEXT NOT NULL
             )
         """)
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS kapi (
+                kapi_id TEXT PRIMARY KEY,
+                ad      TEXT NOT NULL,
+                enlem   REAL NOT NULL,
+                boylam  REAL NOT NULL
+            )
+        """)
         # Prototipteki tek gerçek kutu.
-        # GEÇİCİ koordinat: kampüsün yaklaşık konumu, ekip karar verince güncellenecek.
+        # GEÇİCİ koordinat: kampüs içinde, yol kenarında; ekip karar verince PUT /kutular/kutu1 ile güncellenecek.
         con.execute("""
             INSERT OR IGNORE INTO kutu (kutu_id, ad, tur, enlem, boylam, gercek)
-            VALUES ('kutu1', 'Kutu 1', 'genel', 40.9475, 29.3800, 1)
+            VALUES ('kutu1', 'Kutu 1', 'genel', 40.951911, 29.390627, 1)
         """)
+        # Kapılar sadece ilk kurulumda eklenir; sonradan API ile değiştirilen konumun üzerine yazılmaz.
+        con.executemany(
+            "INSERT OR IGNORE INTO kapi (kapi_id, ad, enlem, boylam) VALUES (?, ?, ?, ?)",
+            BASLANGIC_KAPILARI,
+        )
 
 
 def kutu_var_mi(kutu_id):
@@ -88,16 +101,56 @@ def olcumleri_getir(baslangic, bitis=None, kutu_id=None):
     return [dict(s) for s in satirlar]
 
 
-def kutu_ekle_veya_guncelle(kutu_id, ad, tur, enlem, boylam, gercek):
-    # Kutu yoksa eklenir, varsa bilgileri güncellenir (geçici koordinatlar değişince tekrar çalıştırmak yeter).
+def kutu_getir(kutu_id):
+    # Kutunun bilgileri (ölçümsüz); yoksa None.
+    with closing(baglanti()) as con:
+        satir = con.execute(
+            "SELECT kutu_id, ad, tur, enlem, boylam, gercek FROM kutu WHERE kutu_id = ?", (kutu_id,)
+        ).fetchone()
+    return dict(satir) if satir else None
+
+
+def kutu_ekle(kutu_id, ad, tur, enlem, boylam, gercek):
+    # Kutu yoksa eklenir ve True döner. Varsa hiçbir şey değişmez, False döner
+    # (API'den değiştirilmiş konumun üzerine yazılmaz).
     with closing(baglanti()) as con, con:
-        con.execute("""
-            INSERT INTO kutu (kutu_id, ad, tur, enlem, boylam, gercek)
+        imlec = con.execute("""
+            INSERT OR IGNORE INTO kutu (kutu_id, ad, tur, enlem, boylam, gercek)
             VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(kutu_id) DO UPDATE SET
-                ad = excluded.ad, tur = excluded.tur, enlem = excluded.enlem,
-                boylam = excluded.boylam, gercek = excluded.gercek
         """, (kutu_id, ad, tur, enlem, boylam, gercek))
+    return imlec.rowcount == 1
+
+
+def kutu_konum_guncelle(kutu_id, enlem, boylam):
+    # Kutu varsa konumu güncellenir ve True döner; yoksa False.
+    with closing(baglanti()) as con, con:
+        imlec = con.execute(
+            "UPDATE kutu SET enlem = ?, boylam = ? WHERE kutu_id = ?", (enlem, boylam, kutu_id)
+        )
+    return imlec.rowcount == 1
+
+
+def kapilari_getir():
+    with closing(baglanti()) as con:
+        satirlar = con.execute("SELECT kapi_id, ad, enlem, boylam FROM kapi ORDER BY kapi_id").fetchall()
+    return [dict(s) for s in satirlar]
+
+
+def kapi_getir(kapi_id):
+    with closing(baglanti()) as con:
+        satir = con.execute(
+            "SELECT kapi_id, ad, enlem, boylam FROM kapi WHERE kapi_id = ?", (kapi_id,)
+        ).fetchone()
+    return dict(satir) if satir else None
+
+
+def kapi_konum_guncelle(kapi_id, enlem, boylam):
+    # Kapı varsa konumu güncellenir ve True döner; yoksa False.
+    with closing(baglanti()) as con, con:
+        imlec = con.execute(
+            "UPDATE kapi SET enlem = ?, boylam = ? WHERE kapi_id = ?", (enlem, boylam, kapi_id)
+        )
+    return imlec.rowcount == 1
 
 
 def sanal_olcumleri_sil():

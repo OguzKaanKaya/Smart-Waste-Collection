@@ -29,25 +29,27 @@ from datetime import datetime, timedelta
 
 from ayarlar import ESIK, OLCUM_ARALIGI_SN, TASMA, TOPLAMA_SAATLERI
 from db import (
-    kutu_ekle_veya_guncelle,
+    kutu_ekle,
     olcumleri_toplu_ekle,
     sanal_olcumleri_sil,
     tablolari_olustur,
 )
 
-# GEÇİCİ koordinatlar: depo çevresinde, kutular (kutu1 dahil) birbirinden 100–500 m uzakta.
-# Ekip gerçek noktalara karar verince güncellenecek.
+# GEÇİCİ koordinatlar: kampüs sınırı içinde, yol kenarında (en yakın yola ~6 m),
+# kutular (kutu1 dahil) birbirinden en az ~107 m uzakta. Ekip gerçek noktalara karar verince
+# PUT /kutular/{kutu_id} ile güncellenecek. Buradaki değerler sadece kutu veritabanında yoksa yazılır;
+# API'den değiştirilmiş konumun üzerine yazılmaz.
 # (kutu_id, enlem, boylam, temel dolma hızı: saatte yüzde puan)
 SANAL_KUTULAR = [
-    ("kutu2", 40.94626, 29.38010, 1.5),
-    ("kutu3", 40.94688, 29.37899, 2.0),
-    ("kutu4", 40.94741, 29.37797, 2.5),
-    ("kutu5", 40.94893, 29.37977, 3.0),
-    ("kutu6", 40.94656, 29.38128, 3.5),
-    ("kutu7", 40.94648, 29.37694, 4.0),
-    ("kutu8", 40.94849, 29.38081, 4.5),
-    ("kutu9", 40.94558, 29.37807, 5.0),
-    ("kutu10", 40.94863, 29.37822, 6.0),
+    ("kutu2", 40.953486, 29.394143, 1.5),
+    ("kutu3", 40.951534, 29.386647, 2.0),
+    ("kutu4", 40.950623, 29.388827, 2.5),
+    ("kutu5", 40.951990, 29.392920, 3.0),
+    ("kutu6", 40.953426, 29.392003, 3.5),
+    ("kutu7", 40.950681, 29.391787, 4.0),
+    ("kutu8", 40.951964, 29.388840, 4.5),
+    ("kutu9", 40.950698, 29.390299, 5.0),
+    ("kutu10", 40.952468, 29.391811, 6.0),
 ]
 
 # Saate göre dolma katsayısı: gece yavaş, öğlen en hızlı.
@@ -104,7 +106,7 @@ def sanal_kutulari_kaydet():
     tablolari_olustur()
     for kutu_id, enlem, boylam, _ in SANAL_KUTULAR:
         numara = kutu_id.removeprefix("kutu")
-        kutu_ekle_veya_guncelle(kutu_id, f"Sanal Kutu {numara}", "genel", enlem, boylam, 0)
+        kutu_ekle(kutu_id, f"Sanal Kutu {numara}", "genel", enlem, boylam, 0)  # varsa dokunulmaz
 
 
 def gecmis_uret():
