@@ -275,7 +275,7 @@ Kod yerel klasörden değil GitHub'dan alınır. Bu yüzden git'te olmayan dosya
 | 1 | Ayarlar (`/ayarlar`) | **yayında** |
 | 2 | Giriş ve roller (`/giris`, `/ben`, `/kullanicilar`). **Uygulama anahtarı kaldırılır.** | **yayında** |
 | 3 | Kutu düzenleme, pasif yapma | **yayında** |
-| 4 | "Toplandı" butonu, `/toplamalar` | hazır (yerelde test edildi, yayın bekliyor) |
+| 4 | "Toplandı" butonu, `/toplamalar` | **yayında** |
 | 5 | Simülatör yönetimi (`/simulator`) | yapılacak |
 
 ### Roller ve yetkiler
