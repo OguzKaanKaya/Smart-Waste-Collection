@@ -4,11 +4,14 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 import calisma
+from anahtar import anahtar_hazirla, anahtar_kontrol
+from ayarlar import CORS_IZINLI
 from analiz import dolum_hizi_ozeti, ortalamalar
 from db import (
     kapi_getir,
@@ -63,6 +66,7 @@ def konum_uyarilarini_yaz():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     tablolari_olustur()
+    logger.info("API anahtarı: %s", anahtar_hazirla())
     konum_uyarilarini_yaz()
     degisince(konum_uyarilarini_yaz)
     calisma.baslat()  # sistem çalışma süresi kaydı
@@ -73,6 +77,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="P13 - Akıllı Kampüs Atık Toplama API", lifespan=lifespan)
+
+# CORS: başka adreste çalışan web panelinin tarayıcıdan API'yi çağırabilmesi için.
+app.add_middleware(CORSMiddleware, allow_origins=CORS_IZINLI, allow_methods=["*"], allow_headers=["*"])
+
+# Veri yazan uç noktalar (POST, PUT) API anahtarı ister; eksik/hatalıysa 401.
+ANAHTARLI = [Depends(anahtar_kontrol)]
 
 
 @app.exception_handler(KonumVerisiHatasi)
@@ -126,7 +136,7 @@ def yerel_saat(an):
     return an
 
 
-@app.post("/olcum", status_code=201)
+@app.post("/olcum", status_code=201, dependencies=ANAHTARLI)
 def olcum_al(giris: OlcumGiris):
     kutu_kontrol(giris.kutu_id)
     return olcum_ekle(giris.kutu_id, giris.doluluk)
@@ -137,7 +147,7 @@ def kutular():
     return kutulari_durumla_getir()
 
 
-@app.post("/kutular", status_code=201)
+@app.post("/kutular", status_code=201, dependencies=ANAHTARLI)
 def kutu_ekle_ucu(giris: KutuGiris):
     # Yeni kutu. Konum kampüs içinde ve yola yakın olmalı (422); kutu_id zaten varsa 409.
     konum_kontrol(kutu_konum_hatasi(giris.enlem, giris.boylam))
@@ -146,7 +156,7 @@ def kutu_ekle_ucu(giris: KutuGiris):
     return konumlu_cevap(kutu_getir(giris.kutu_id))
 
 
-@app.put("/kutular/{kutu_id}")
+@app.put("/kutular/{kutu_id}", dependencies=ANAHTARLI)
 def kutu_konum_ucu(kutu_id: str, giris: KonumGiris):
     # Kutunun konumunu değiştirir (diğer bilgileri ve ölçümleri aynı kalır).
     kutu_kontrol(kutu_id)
@@ -160,7 +170,7 @@ def kapilar():
     return [konumlu_cevap(k) for k in kapilari_getir()]
 
 
-@app.put("/kapilar/{kapi_id}")
+@app.put("/kapilar/{kapi_id}", dependencies=ANAHTARLI)
 def kapi_konum_ucu(kapi_id: str, giris: KonumGiris):
     # Kapı kampüs sınırı kontrolünden muaf, ama yol ağının üzerinde olmalı (422).
     if kapi_getir(kapi_id) is None:

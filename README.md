@@ -2,14 +2,146 @@
 
 > Taslak README. Tam doküman Aşama 11'de yazılacak.
 
-## API'yi çalıştırma
+## API'yi kendi bilgisayarında çalıştırma
+
+Bu bölüm web ve mobil paneli yapan arkadaşlar için. API'yi kendi bilgisayarında çalıştırıp sahte veriyle panel geliştirebilirsin. Komutlar proje klasöründe çalıştırılır.
+
+**Gerekenler:** Git ve Python 3.11 veya üstü (biz 3.13 kullanıyoruz). Bilgisayarın saat dilimi **İstanbul** olmalı. Zamanlar yerel saatle yazılıyor; saat dilimi farklıysa tur saatleri ve analizler kayar.
+
+### 1. Repoyu indir
 
 ```
+git clone https://github.com/OguzKaanKaya/Smart-Waste-Collection.git
+cd Smart-Waste-Collection
+```
+
+### 2. Sanal ortam ve paketler
+
+Windows (PowerShell):
+
+```
+python -m venv venv
 venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+`activate` "running scripts is disabled" hatası verirse bir kez şunu çalıştır, sonra tekrar dene: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
+
+Mac (Terminal):
+
+```
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+```
+
+Sonraki her açılışta sadece `activate` satırı yeterli (Windows: `venv\Scripts\activate`, Mac: `source venv/bin/activate`).
+
+### 3. Sahte veri üret
+
+```
+python simulator.py gecmis
+```
+
+Veritabanı (`atik.db`) yoksa oluşturulur. 9 sanal kutu eklenir ve son 14 günün saatlik verisi yazılır. Her çalıştırmada sanal veri sıfırlanıp yeniden üretilir. Veritabanı git'te yok, herkesin kendi kopyası olur.
+
+### 4. API'yi başlat
+
+Sadece kendi bilgisayarından erişeceksen:
+
+```
 uvicorn main:app
 ```
 
-Arayüz: http://127.0.0.1:8000/docs
+Telefondan veya ağdaki başka bir cihazdan da erişilecekse:
+
+```
+uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+Deneme sayfası: http://127.0.0.1:8000/docs
+
+Canlı veri görmek istersen **ikinci bir terminalde** (aynı klasörde, `activate` yaptıktan sonra) simülatörü çalıştır:
+
+```
+python simulator.py canli
+```
+
+### 5. API anahtarı
+
+Veri yazan istekler (`POST /olcum`, `POST /kutular`, `PUT /kutular/{kutu_id}`, `PUT /kapilar/{kapi_id}`) **`X-API-Key`** başlığında anahtar ister. Anahtar yoksa ya da yanlışsa `401` döner. `GET` istekleri anahtarsız çalışır.
+
+- API ilk açılışta proje klasöründe `api_anahtari.txt` dosyasını rastgele bir anahtarla oluşturur. Terminalde `API anahtarı: api_anahtari.txt (yeni oluşturuldu)` yazar.
+- Anahtarı görmek için: Windows'ta `type api_anahtari.txt`, Mac'te `cat api_anahtari.txt`.
+- Kendi anahtarını kullanmak istersen dosyanın içeriğini değiştir. API'yi yeniden başlatmak gerekmez.
+- Dosya yerine ortam değişkeni de kullanılabilir. Varsa dosyadan önce gelir:
+  - Windows (PowerShell): `$env:ATIK_API_ANAHTARI = "anahtarin"`
+  - Mac: `export ATIK_API_ANAHTARI="anahtarin"`
+  - Değişkeni API'yi başlatacağın terminalde ayarla.
+- Bu dosya git'e girmez (`.gitignore`'da). Anahtarı repoya, panel koduna veya ekran görüntüsüne koyma.
+- Simülatör anahtarı aynı yerden kendisi okur. Başka bir bilgisayardaki API'ye gönderiyorsan o API'nin anahtarını ver: `python simulator.py canli --api http://192.168.1.50:8000 --anahtar ANAHTAR`
+- `/docs` sayfasında sağ üstteki **Authorize** düğmesine anahtarı yaz. Sonra POST/PUT istekleri "Try it out" ile denenebilir.
+
+İstek örneği:
+
+```
+POST http://127.0.0.1:8000/olcum
+Content-Type: application/json
+X-API-Key: ANAHTAR
+
+{"kutu_id": "kutu1", "doluluk": 45.5}
+```
+
+Panelden (JavaScript):
+
+```js
+fetch("http://127.0.0.1:8000/olcum", {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "X-API-Key": ANAHTAR },
+  body: JSON.stringify({ kutu_id: "kutu1", doluluk: 45.5 }),
+});
+```
+
+Not: Panel tarayıcıda çalıştığı için içine konan anahtar kullanıcılar tarafından görülebilir. Panel sadece veri okuyacaksa (GET) anahtara hiç gerek yok.
+
+### 6. Telefondan ve emülatörden bağlanma
+
+**CORS:** Açık. Panel hangi adreste çalışırsa çalışsın (ör. `http://localhost:3000`), tarayıcı API'ye istek atabilir. Ayar `ayarlar.py`'de `CORS_IZINLI` (şu an `["*"]`, herkes).
+
+**API'nin çalıştığı bilgisayarın IP adresini bul:**
+- Windows: `ipconfig` → Wi-Fi bağdaştırıcısındaki "IPv4 Address" (ör. `192.168.1.50`)
+- Mac: `ipconfig getifaddr en0`
+
+**Güvenlik duvarı (API'yi çalıştıran bilgisayarda, bir kez):**
+- Windows: PowerShell'i **yönetici olarak** aç ve çalıştır:
+
+  ```
+  New-NetFirewallRule -DisplayName "P13 Atik API (8000)" -Direction Inbound -Protocol TCP -LocalPort 8000 -RemoteAddress LocalSubnet -Action Allow -Profile Private,Public
+  ```
+
+  Bu kural 8000 portunu sadece aynı ağdaki cihazlara açar. Kaldırmak için: `Remove-NetFirewallRule -DisplayName "P13 Atik API (8000)"`. İlk çalıştırmada Windows Python için izin penceresi açarsa "İzin ver" de.
+- Mac: Güvenlik duvarı açıksa ilk çalıştırmada Python için çıkan pencerede "İzin ver" de (Sistem Ayarları → Ağ → Güvenlik Duvarı).
+
+**Bağlanma adresleri:**
+
+| Nereden | Adres |
+|---|---|
+| API'nin çalıştığı bilgisayar | `http://127.0.0.1:8000` |
+| Aynı Wi-Fi'daki telefon veya bilgisayar | `http://<IP>:8000` (ör. `http://192.168.1.50:8000`) |
+| Android emülatörü (API aynı bilgisayarda) | `http://10.0.2.2:8000` (emülatörde `127.0.0.1` emülatörün kendisidir) |
+| iOS simülatörü (API aynı bilgisayarda, Mac) | `http://127.0.0.1:8000` |
+
+Telefondan denemek için tarayıcıda `http://<IP>:8000/docs` adresini aç. Sayfa açılıyorsa bağlantı tamam.
+
+**Mobil uygulamada HTTP izni:** Android 9 ve üstü, iOS da varsayılan olarak şifresiz `http://` bağlantıyı engeller. Geliştirme sırasında:
+- Android: `AndroidManifest.xml` içinde `<application android:usesCleartextTraffic="true" ...>`
+- iOS: `Info.plist` içinde `NSAppTransportSecurity` → `NSAllowsLocalNetworking` = `YES` (yerel ağ adresleri için)
+
+**Bağlanamıyorsan:**
+- Telefon ve bilgisayar **aynı Wi-Fi'da** mı? Mobil veriyle bağlanılamaz.
+- API `--host 0.0.0.0` ile mi başlatıldı? Sadece `uvicorn main:app` dışarıdan erişime kapalıdır.
+- Kampüs ve kafe Wi-Fi'ları cihazların birbirini görmesini engelleyebilir (istemci izolasyonu). O zaman telefonun hotspot'una bağlan.
+- IP adresi ağ değişince değişir. Her seferinde tekrar bak.
 
 ## API Referansı
 
@@ -17,7 +149,9 @@ Bu bölüm web/mobil paneli yapanlar için. Örnek cevaplar 6 Aralık 2026'da ve
 
 ### Giriş
 
-**Adres:** API şu an `http://127.0.0.1:8000` adresinde çalışıyor. Bu adrese sadece API'nin çalıştığı bilgisayardan erişilebiliyor. Ağdaki diğer cihazlardan erişim ve CORS ayarı henüz yapılmadı (Aşama 9).
+**Adres:** Örneklerde `http://127.0.0.1:8000` kullanıldı. Başka bir cihazdan bağlanıyorsan `127.0.0.1` yerine API'nin çalıştığı bilgisayarın IP adresini yaz (bkz. [Telefondan ve emülatörden bağlanma](#6-telefondan-ve-emülatörden-bağlanma)). CORS açık.
+
+**API anahtarı:** `POST` ve `PUT` istekleri `X-API-Key` başlığında anahtar ister, `GET`'ler açıktır (bkz. [API anahtarı](#5-api-anahtarı)).
 
 **Deneme sayfası:** Tarayıcıda `http://127.0.0.1:8000/docs` adresini aç. Her uç noktayı orada "Try it out" ile deneyebilirsin.
 
@@ -67,7 +201,9 @@ GeoJSON standardı `[boylam, enlem]` sırasını kullanır; dosyalar geojson.io 
 **Ortalamalar:** Önce her kutunun kendi ortalaması alınır, sonra kutular arasında ortalama yapılır. Böylece sık ölçüm gönderen bir kutu sonucu tek başına belirlemez.
 
 **Hata cevapları:**
+- `401`: `POST`/`PUT` isteğinde anahtar yok ya da yanlış: `{"detail":"API anahtarı eksik veya hatalı (X-API-Key başlığı)"}`. Anahtar kontrolü gövde kontrolünden önce yapılır.
 - `404`, `409` ve `422` (bizim kontrolümüz): `{"detail": "açıklama"}`
+- `503`: Sunucuda API anahtarı ayarlı değil (dosya silinmiş ve ortam değişkeni yok): `{"detail":"Sunucuda API anahtarı ayarlı değil"}`. API'yi yeniden başlatmak yeni dosya oluşturur.
 - `503`: Kampüs sınırı veya yol dosyası yok ya da bozuk. Sadece konum kullanan uç noktalarda (kutu ekleme/taşıma, kapılar, kampüs sınırı, yol ağı) döner, örneğin `{"detail":"Konum verisi kullanılamıyor: kampus_siniri.geojson bulunamadı"}`.
 - `422` (parametre veya gövde biçimi hatalı): `detail` bir listedir. Her elemanda hatalı alanın yeri (`loc`) ve mesajı (`msg`) bulunur. Örnek:
 
@@ -113,6 +249,7 @@ Gövdede başka alan (örneğin `zaman`) gönderilirse yok sayılır.
 ```
 POST http://127.0.0.1:8000/olcum
 Content-Type: application/json
+X-API-Key: ANAHTAR
 
 {"kutu_id": "kutu1", "doluluk": 45.5}
 ```
@@ -127,6 +264,7 @@ Content-Type: application/json
 
 | Kod | Ne zaman |
 |---|---|
+| `401` | API anahtarı yok ya da yanlış (`X-API-Key` başlığı) |
 | `404` | Kutu yok: `{"detail":"Kutu bulunamadı"}` |
 | `422` | `doluluk` 0'dan küçük ya da 100'den büyük, sayı değil ya da hiç yok. `kutu_id` eksik. JSON bozuk. |
 
@@ -355,6 +493,7 @@ Yeni kutu ekler.
 ```
 POST http://127.0.0.1:8000/kutular
 Content-Type: application/json
+X-API-Key: ANAHTAR
 
 {"kutu_id": "test3", "ad": "T3", "tur": "geri_donusum", "gercek": true, "enlem": 40.950623, "boylam": 29.388827}
 ```
@@ -369,6 +508,7 @@ Content-Type: application/json
 
 | Kod | Ne zaman |
 |---|---|
+| `401` | API anahtarı yok ya da yanlış (`X-API-Key` başlığı) |
 | `409` | `kutu_id` zaten var: `{"detail":"Bu kutu_id zaten var"}` |
 | `422` | Konum kampüs dışında: `{"detail":"Konum kampüs sınırı dışında"}` |
 | `422` | Yola uzak: `{"detail":"Konum en yakın yoldan 30 m'den uzak (en yakın: Yol 11, 49.6 m)"}` |
@@ -388,6 +528,7 @@ Bir kutunun konumunu değiştirir. Kutunun diğer bilgileri ve ölçümleri ayn�
 ```
 PUT http://127.0.0.1:8000/kutular/kutu3
 Content-Type: application/json
+X-API-Key: ANAHTAR
 
 {"enlem": 40.951534, "boylam": 29.386647}
 ```
@@ -402,6 +543,7 @@ Content-Type: application/json
 
 | Kod | Ne zaman |
 |---|---|
+| `401` | API anahtarı yok ya da yanlış (`X-API-Key` başlığı) |
 | `404` | Kutu yok: `{"detail":"Kutu bulunamadı"}` |
 | `422` | Konum kampüs dışında veya yola 30 m'den uzak (mesajlar `POST /kutular` ile aynı). `enlem`/`boylam` eksik ya da aralık dışında. |
 | `503` | Sınır veya yol dosyası okunamıyor. |
@@ -440,6 +582,7 @@ Bir kapının konumunu değiştirir. Kapı kampüs sınırının dışında olab
 ```
 PUT http://127.0.0.1:8000/kapilar/kapiA
 Content-Type: application/json
+X-API-Key: ANAHTAR
 
 {"enlem": 40.951631, "boylam": 29.393178}
 ```
@@ -450,6 +593,7 @@ Content-Type: application/json
 
 | Kod | Ne zaman |
 |---|---|
+| `401` | API anahtarı yok ya da yanlış (`X-API-Key` başlığı) |
 | `404` | Kapı yok: `{"detail":"Kapı bulunamadı"}` |
 | `422` | Yol üzerinde değil: `{"detail":"Kapı yol ağının üzerinde değil (en yakın: Yol 23, 6.0 m; en fazla 3 m olabilir)"}`. `enlem`/`boylam` eksik ya da aralık dışında. |
 | `503` | Yol dosyası okunamıyor. |
@@ -657,7 +801,7 @@ Her çalıştırmada sanal kutuların eski ölçümleri silinip yeniden üretili
 python simulator.py canli
 ```
 
-Gönderme aralığı `ayarlar.OLCUM_ARALIGI_SN` (60 sn). Toplama turları 08:00 ve 16:00'da yapılır. İsteğe bağlı parametreler: `--aralik SN`, `--api URL`, `--otomatik-tur acik|kapali`.
+Gönderme aralığı `ayarlar.OLCUM_ARALIGI_SN` (60 sn). Toplama turları 08:00 ve 16:00'da yapılır. İsteğe bağlı parametreler: `--aralik SN`, `--api URL`, `--anahtar ANAHTAR`, `--otomatik-tur acik|kapali`. Anahtar verilmezse `ATIK_API_ANAHTARI` ortam değişkeninden, yoksa `api_anahtari.txt`'den okunur. Anahtar kabul edilmezse (401) simülatör bunu yazıp durur.
 
 Çalışırken **`t` + Enter** ile hemen bir toplama turu yapılır. %70 ve üstü kutular boşalır, terminalde `TOPLAMA (elle): kutu3 %87 → %2` gibi satırlar çıkar.
 

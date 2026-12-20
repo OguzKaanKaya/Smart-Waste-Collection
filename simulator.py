@@ -10,6 +10,7 @@
 #                    bu yüzden analizi bozar: sonra "python simulator.py gecmis" ile sanal veri sıfırlanmalı
 #       --otomatik-tur acik|kapali  saatli turlar (varsayılan acik)
 #       --api URL    API adresi (varsayılan http://127.0.0.1:8000)
+#       --anahtar K  API anahtarı (varsayılan: ATIK_API_ANAHTARI ortam değişkeni, yoksa api_anahtari.txt)
 #   Canlı mod çalışırken "t" + Enter: hemen elle toplama turu.
 #
 # Kurallar:
@@ -27,7 +28,8 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
 
-from ayarlar import ESIK, OLCUM_ARALIGI_SN, TASMA, TOPLAMA_SAATLERI
+from anahtar import anahtar_oku
+from ayarlar import API_ANAHTARI_BASLIGI, API_ANAHTARI_DOSYASI, ESIK, OLCUM_ARALIGI_SN, TASMA, TOPLAMA_SAATLERI
 from db import (
     kutu_ekle,
     olcumleri_toplu_ekle,
@@ -155,25 +157,37 @@ def tur_gecti_mi(onceki, simdi):
     return False
 
 
-def api_istek(api, yol, govde=None):
+class AnahtarHatasi(Exception):
+    pass
+
+
+def api_istek(api, yol, govde=None, anahtar=None):
     # govde verilirse POST (JSON), verilmezse GET. Yanıtı JSON olarak döner.
     veri = json.dumps(govde).encode() if govde is not None else None
-    istek = urllib.request.Request(api + yol, data=veri, headers={"Content-Type": "application/json"})
+    basliklar = {"Content-Type": "application/json"}
+    if anahtar:
+        basliklar[API_ANAHTARI_BASLIGI] = anahtar
+    istek = urllib.request.Request(api + yol, data=veri, headers=basliklar)
     with urllib.request.urlopen(istek, timeout=10) as yanit:
         return json.loads(yanit.read())
 
 
-def olcum_gonder(api, kutu_id, doluluk):
-    # ESP32 gibi: sadece kutu_id ve doluluk gönderilir, zamanı sunucu yazar.
+def olcum_gonder(api, anahtar, kutu_id, doluluk):
+    # ESP32 gibi: sadece kutu_id ve doluluk gönderilir (anahtar başlıkta), zamanı sunucu yazar.
     try:
-        api_istek(api, "/olcum", {"kutu_id": kutu_id, "doluluk": round(doluluk, 1)})
+        api_istek(api, "/olcum", {"kutu_id": kutu_id, "doluluk": round(doluluk, 1)}, anahtar)
         return True
+    except urllib.error.HTTPError as hata:
+        if hata.code == 401:
+            raise AnahtarHatasi from hata
+        print(f"  ! {kutu_id} gönderilemedi (HTTP {hata.code}); sonraki adımda tekrar denenecek.")
+        return False
     except (urllib.error.URLError, OSError) as hata:
         print(f"  ! {kutu_id} gönderilemedi ({hata}); sonraki adımda tekrar denenecek.")
         return False
 
 
-def toplama_turu(api, doluluklar, etiket, tur_tipi):
+def toplama_turu(api, anahtar, doluluklar, etiket, tur_tipi):
     # Doluluğu ESIK ve üstü kutular boşaltılır; boşaltılmış ölçüm POST /olcum ile gönderilir.
     # (Dolu ölçüm, turdan hemen önceki adımda zaten gönderilmiştir; böylece düşüş kayda geçer.
     # Aynı saniyeye düşerse "son ölçüm" eşitlikte büyük id'ye baktığı için boşaltılmış değer olur.)
@@ -181,7 +195,7 @@ def toplama_turu(api, doluluklar, etiket, tur_tipi):
     for kutu_id, d in doluluklar.items():
         if d >= ESIK:
             yeni = bosaltilmis_doluluk()
-            olcum_gonder(api, kutu_id, yeni)
+            olcum_gonder(api, anahtar, kutu_id, yeni)
             print(f"{etiket} TOPLAMA ({tur_tipi}): {kutu_id} %{d:.0f} → %{yeni:.0f}")
             doluluklar[kutu_id] = yeni
             toplanan += 1
@@ -208,11 +222,13 @@ def bekle(olay, sure):
     return False
 
 
-def canli(aralik, hiz, api, otomatik_tur=True):
+def canli(aralik, hiz, api, anahtar, otomatik_tur=True):
     # Her "aralik" saniyede (ya da "t" + Enter ile hemen) dolum eklenir ve POST /olcum ile gönderilir.
     # Simülasyon saati: başlangıçta gerçek saatle aynı, "hiz" kat hızlı akar (hiz=1: gerçek saat).
     # Dolumdaki saat/gün etkisi ve otomatik turlar (TOPLAMA_SAATLERI) bu saate göre işler.
     # Kayıt zamanını sunucu yazar; hiz > 1 sadece gösterim içindir ve analizi bozar.
+    if not anahtar:
+        sys.exit(f"API anahtarı yok. --anahtar ile ver ya da API'yi bir kez başlat ({API_ANAHTARI_DOSYASI} oluşur).")
     sanal_kutulari_kaydet()
     try:
         son = {k["kutu_id"]: k["doluluk"] for k in api_istek(api, "/kutular")}
@@ -253,17 +269,19 @@ def canli(aralik, hiz, api, otomatik_tur=True):
             # Önce dolum ve dolu ölçümlerin gönderimi
             for kutu_id, _, _, temel_hiz in SANAL_KUTULAR:
                 d = min(TASMA, doluluklar[kutu_id] + donem_dolumu(temel_hiz, onceki_sim, simdi_sim))
-                olcum_gonder(api, kutu_id, d)
+                olcum_gonder(api, anahtar, kutu_id, d)
                 doluluklar[kutu_id] = d
             print(f"{etiket} " + " ".join(f"{k}:{v:.0f}" for k, v in doluluklar.items()))
 
             # Sonra tur (elle istenmişse ya da sim saatinde tur saati geçildiyse; ikisi birden ise tek tur)
             otomatik = otomatik_tur and tur_gecti_mi(onceki_sim, simdi_sim)
             if elle or otomatik:
-                toplama_turu(api, doluluklar, etiket, "elle" if elle else "otomatik")
+                toplama_turu(api, anahtar, doluluklar, etiket, "elle" if elle else "otomatik")
             onceki_sim = simdi_sim
     except KeyboardInterrupt:
         print("Canlı mod durduruldu.")
+    except AnahtarHatasi:
+        sys.exit(f"API anahtarı kabul edilmedi (401). Simülatörün anahtarı, {api} adresindeki API'nin anahtarıyla aynı olmalı.")
 
 
 def main():
@@ -278,6 +296,8 @@ def main():
     c.add_argument("--otomatik-tur", choices=["acik", "kapali"], default="acik",
                    help="Saatli toplama turları (varsayılan acik); kapali: tur sadece t + Enter ile")
     c.add_argument("--api", default=VARSAYILAN_API, help=f"API adresi (varsayılan {VARSAYILAN_API})")
+    c.add_argument("--anahtar", default=None,
+                   help=f"API anahtarı (varsayılan: ortam değişkeni, yoksa {API_ANAHTARI_DOSYASI})")
     arguman = ayristirici.parse_args()
 
     if arguman.mod == "gecmis":
@@ -286,7 +306,8 @@ def main():
         aralik = arguman.aralik
         if aralik is None:
             aralik = GOSTERIM_ARALIGI_SN if arguman.hiz != 1 else OLCUM_ARALIGI_SN
-        canli(aralik, arguman.hiz, arguman.api, arguman.otomatik_tur == "acik")
+        anahtar = arguman.anahtar or anahtar_oku()
+        canli(aralik, arguman.hiz, arguman.api, anahtar, arguman.otomatik_tur == "acik")
 
 
 if __name__ == "__main__":

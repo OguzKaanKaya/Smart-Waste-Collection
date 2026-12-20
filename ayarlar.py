@@ -57,6 +57,17 @@ CALISMA_HEDEFI = 99
 # API açıkken bu aralıkla (saniye) "çalışıyorum" kaydı güncellenir (sistem çalışma süresi için).
 CALISMA_KAYIT_ARALIGI_SN = 60
 
+# CORS: API'yi hangi adreslerdeki web sayfaları çağırabilir. Geliştirme boyunca herkes ("*").
+# Panelin adresi belli olunca buraya yazılıp daraltılabilir, ör. ["https://panel.ornek.com"].
+CORS_IZINLI = ["*"]
+
+# API anahtarı: POST ve PUT istekleri bu başlıkta anahtar göndermeli (GET'ler açık).
+# Anahtar git'e girmez: önce ortam değişkenine, yoksa dosyaya bakılır.
+# İkisi de yoksa API ilk açılışta dosyayı rastgele bir anahtarla oluşturur.
+API_ANAHTARI_BASLIGI = "X-API-Key"
+API_ANAHTARI_DEGISKENI = "ATIK_API_ANAHTARI"
+API_ANAHTARI_DOSYASI = "api_anahtari.txt"
+
 # Kampüs kapıları (toplama aracı bir kapıdan girer, aynı kapıdan çıkar; "depo" yerine).
 # Bu değerler sadece ilk kurulumda veritabanına yazılır; sonra PUT /kapilar/{kapi_id} ile değişir.
 # (kapi_id, ad, enlem, boylam)
