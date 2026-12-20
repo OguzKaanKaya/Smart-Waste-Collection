@@ -12,6 +12,7 @@ API bulutta sürekli açık. Kurulum yapmadan doğrudan kullanabilirsin.
 - **Yazma (`POST`/`PUT`) için uygulama anahtarı gerekir.** Kutu ekleme, kutu ve kapı taşıma için. Anahtarı **Oğuz'dan** özelden iste. `X-API-Key` başlığında gönderilir. Uygulamada `.env` gibi git'e girmeyen bir dosyada tut (bkz. [API anahtarları](#5-api-anahtarları)).
 - CORS açık, tarayıcıdan doğrudan istek atılabilir.
 - Alanların ve cevapların ayrıntısı: [API Referansı](#api-referansı).
+- **Yakında:** Kullanıcı girişi, roller, "toplandı" butonu, ayarlar ve simülatör yönetimi. Uç nokta taslağı: [Yeni uç noktalar](#yeni-uç-noktalar-giriş-roller-toplama-ayarlar-simülatör-aşama-9c-taslak). Uygulama anahtarı yerini girişe bırakacak.
 
 Kendi bilgisayarında sahte veriyle çalışmak istersen bir sonraki bölüme bak.
 
@@ -266,6 +267,197 @@ Kod yerel klasörden değil GitHub'dan alınır. Bu yüzden git'te olmayan dosya
    `python simulator.py canli --hiz 60 --api https://api-production-c832bc00.up.railway.app --anahtar ANAHTAR`
    - `t` + Enter ile elle tur. Turu sadece elle yapmak istersen sona `--otomatik-tur kapali` ekle.
 5. **Sunumdan sonra:** Hızlandırılmış veri analizleri bozar. Temizle: `railway ssh -- python simulator.py gecmis`
+
+## Yeni uç noktalar: giriş, roller, toplama, ayarlar, simülatör (Aşama 9c, taslak)
+
+> **Durum: taslak.** Bu bölüm, kod yazılmadan önce web/mobil ekip çalışmaya başlayabilsin diye hazırlandı. Uç noktalar adım adım yayınlanacak. Bir uç nokta yayınlanınca aşağıdaki tabloda "yayında" olur. Ayrıntılarda küçük değişiklik olursa burada güncellenir.
+
+| Adım | Kapsam | Durum |
+|---|---|---|
+| 1 | Ayarlar (`/ayarlar`) | yapılacak |
+| 2 | Giriş ve roller (`/giris`, `/ben`, `/kullanicilar`). **Uygulama anahtarı kaldırılır.** | yapılacak |
+| 3 | Kutu düzenleme, pasif yapma | yapılacak |
+| 4 | "Toplandı" butonu, `/toplamalar` | yapılacak |
+| 5 | Simülatör yönetimi (`/simulator`) | yapılacak |
+
+### Roller ve yetkiler
+
+İki rol var: **yönetici** (her şey) ve **toplayıcı** (okuma ve "toplandı"). Hesapları yönetici panelden açar.
+
+| İşlem | Kim |
+|---|---|
+| Mevcut bütün `GET`'ler (`/kutular`, `/uyarilar`, `/rota`, `/rapor`, `/analiz/...`, `/kapilar`, `/yol-agi`, `/kampus-siniri`, `/kutular/{id}/gecmis`) ve `GET /ayarlar` | Herkes, giriş gerekmez |
+| `POST /kutular/{id}/toplandi` | Yönetici, toplayıcı |
+| `GET /ben`, `PUT /ben/sifre`, `POST /cikis` | Giriş yapan herkes |
+| Kutu ekleme, düzenleme, pasif yapma ve geri açma; kapı taşıma; `PUT /ayarlar`; `/kullanicilar`; `GET /toplamalar`; `/simulator/...` | Sadece yönetici |
+| `POST /olcum` | ESP32 anahtarı (`X-API-Key`) ya da yönetici |
+
+**Uygulama anahtarı 2. adımda kaldırılır.** Uygulama yazma işlemlerini artık token ile yapar. ESP32 anahtarı aynen kalır.
+
+### Giriş ve token
+
+```
+POST /giris
+Content-Type: application/json
+
+{"kullanici_adi": "ayse", "sifre": "..."}
+```
+
+Cevap (200):
+
+```json
+{"token": "q3Zt...", "token_turu": "Bearer", "kullanici_adi": "ayse", "rol": "toplayici", "bitis": "2026-12-28T14:05:00"}
+```
+
+- Token **7 gün** geçerli. Her istekte başlıkta gönderilir: `Authorization: Bearer q3Zt...`
+- Token'ı mobilde güvenli depoda (iOS Keychain, Android Keystore / `flutter_secure_storage`, Expo `SecureStore`), webde `sessionStorage` ya da `localStorage`'da tut. Git'e ya da `.env`'e **konmaz**, her kullanıcının kendi token'ıdır.
+- Çıkış yapınca, şifre değişince, yönetici rolü değiştirince ya da hesabı pasif yapınca token hemen geçersiz olur.
+- `401` gelirse token'ı sil ve giriş ekranına dön.
+
+| Uç nokta | Gövde | Cevap |
+|---|---|---|
+| `POST /giris` | `kullanici_adi`, `sifre` | 200 (yukarıda). Hatalı → 401 `{"detail":"Kullanıcı adı veya şifre hatalı"}`. Aynı kullanıcı adıyla art arda 5 hatalı deneme → 429, 60 sn beklenir (`Retry-After` başlığı). |
+| `POST /cikis` | – | 204 |
+| `GET /ben` | – | `{"kullanici_adi":"ayse","rol":"toplayici","aktif":true,"olusturma":"..."}` |
+| `PUT /ben/sifre` | `eski_sifre`, `yeni_sifre` (en az 8 karakter) | 204. Diğer cihazlardaki oturumlar kapanır. Eski şifre yanlış → 401. |
+
+**Kullanıcı yönetimi (yönetici):**
+
+| Uç nokta | Gövde | Cevap |
+|---|---|---|
+| `GET /kullanicilar` | – | `[{"kullanici_adi","rol","aktif","olusturma"}, ...]` |
+| `POST /kullanicilar` | `kullanici_adi` (3–30 karakter: küçük harf, rakam, `_` `.` `-`), `sifre` (en az 8), `rol` (`yonetici` / `toplayici`) | 201, kullanıcı. Aynı ad varsa 409. |
+| `PUT /kullanicilar/{kullanici_adi}` | Hepsi isteğe bağlı: `rol`, `aktif` (true/false), `sifre` (sıfırlama) | 200, kullanıcı. O kullanıcının oturumları kapanır. Son aktif yöneticiyi pasif yapmak ya da toplayıcıya çevirmek → 409. |
+
+Kullanıcılar silinmez, pasif yapılır. Böylece kimin hangi toplamayı bildirdiği kayıtta kalır.
+
+**Hata kodları (giriş isteyen bütün uç noktalar):**
+- 401 `{"detail":"Giriş gerekli"}`: token yok, geçersiz ya da süresi dolmuş.
+- 403 `{"detail":"Bu işlem için yönetici yetkisi gerekli"}`: toplayıcı, yönetici işlemi denedi.
+
+### Ayarlar
+
+`GET /ayarlar` (giriş gerekmez):
+
+```json
+{"esik": 70, "tur_saatleri": [8, 16], "toplama_eslesme_dk": 15, "guncelleme": "2026-12-21T10:00:00", "guncelleyen": "oguz"}
+```
+
+`PUT /ayarlar` (yönetici). Gövdedeki alanların hepsi isteğe bağlı, sadece gönderilen değişir:
+
+| Alan | Kural |
+|---|---|
+| `esik` | Tam sayı, 1–100. Doluluk bu değer ve üstündeyse kutu `toplanmalı`. |
+| `tur_saatleri` | 1–6 farklı saat, her biri 0–23 (ör. `[8, 12, 16]`). Sıralanarak kaydedilir. |
+| `toplama_eslesme_dk` | Tam sayı, 1–120. "Toplandı" butonu ile sensör düşüşünün tek toplama sayılacağı süre (önce ya da sonra). |
+
+Değişiklik hemen geçerli olur: durumlar, uyarılar, rota, simülatör. **Rapor güncel ayarlarla hesaplanır**, yani eski turlar da yeni eşik ve tur saatlerine göre yeniden kurulur. Raporda bu not ayrıca yazar.
+
+### Kutu düzenleme ve pasif yapma
+
+**Kutu türleri** (sabit liste): `genel`, `geri_donusum`, `organik`, `cam_metal`. Başka bir değer gönderilirse 422. Mevcut kutular `genel`.
+
+| Uç nokta | Gövde | Cevap |
+|---|---|---|
+| `POST /kutular` | Aynı. `tur` artık listeden biri olmalı. | 201 |
+| `PUT /kutular/{kutu_id}` | Hepsi isteğe bağlı: `ad`, `tur`, `enlem` + `boylam` (konum değişecekse ikisi birlikte) | 200, kutu ve `en_yakin_yol`. Boş gövde ya da tek başına `enlem`/`boylam` → 422. Konum kuralları aynı. |
+| `DELETE /kutular/{kutu_id}` | – | 200, kutu (`aktif: false`, `pasif_zamani`). Zaten pasifse 409. |
+| `POST /kutular/{kutu_id}/aktif` | – | 200, pasif kutuyu geri açar. Zaten aktifse 409. |
+
+**Pasif kutu** silinmez:
+- `/kutular`, `/uyarilar`, `/rota` ve simülatörde görünmez.
+- `GET /kutular?pasif=true` ile pasifler de listelenir.
+- Geçmişi (`/kutular/{id}/gecmis`) ve rapordaki ölçüm, toplama ve taşmaları kalır. Pasif yapılmadan önceki turlarda hesaba katılır.
+- Pasif kutuya ölçüm (`POST /olcum`) ya da "toplandı" gelirse 409 `{"detail":"Kutu pasif"}`.
+
+`GET /kutular` cevabında her kutuya yeni alanlar eklenir:
+
+```json
+{"kutu_id":"kutu3", "...": "...", "aktif": true, "pasif_zamani": null,
+ "son_toplama": {"zaman": "2026-12-21T08:12:00", "durum": "dogrulandi"}}
+```
+
+`son_toplama`: Son 24 saatteki en son toplama, yoksa `null`. Kutunun `durum` alanı (`toplanmalı` / `normal` / `veri yok`) yine sadece sensörden hesaplanır. Butona basılınca sensör yeni bir ölçüm gönderene kadar durum değişmez. Panel bu arada `son_toplama` ile "toplandı" işareti gösterebilir.
+
+### "Toplandı" butonu
+
+```
+POST /kutular/kutu3/toplandi
+Authorization: Bearer ...
+```
+
+Gövde yok. Cevap (201):
+
+```json
+{"bildirim_id": 12, "kutu_id": "kutu3", "zaman": "2026-12-21T08:10:40", "kullanici_adi": "ayse",
+ "simulator_bosaltti": true, "toplama": {"zaman": "2026-12-21T08:10:40", "durum": "dogrulandi"}}
+```
+
+**Eşleştirme kuralı:**
+- Sensör düşüşü, art arda iki ölçüm arasında en az 50 puan düşüştür.
+- Butona basılması ile sensör düşüşü aynı kutuda, `toplama_eslesme_dk` (varsayılan 15 dk) içinde olursa (önce ya da sonra) **tek toplama** sayılır.
+
+| Durum | Anlamı |
+|---|---|
+| `dogrulandi` | Hem sensör düşüşü hem buton var |
+| `sensor` | Sensörle algılandı, butona basılmadı |
+| `dogrulanmadi` | Butona basıldı, sensör düşüş görmedi |
+
+- Aynı kutuya pencere içinde birden çok basılırsa (ör. iki toplayıcı) tek toplama sayılır, basanların hepsi listelenir.
+- Durum sonradan değişebilir: butona basıldıktan sonra sensör düşüşü gelirse `dogrulanmadi` → `dogrulandi` olur. Panel bunu düzenli sorarak görür.
+- **Sanal kutular:** Panelden başlatılan canlı simülasyon açıksa butona basılınca o kutu hemen boşaltılır (`simulator_bosaltti: true`) ve toplama `dogrulandi` olur. Simülasyon kapalıysa sadece kayıt tutulur.
+- Rapordaki toplama sayısı bu birleşik listeden gelir. Hiçbir toplama iki kez sayılmaz.
+
+`GET /toplamalar?gun=1&durum=&kutu_id=` (yönetici). `gun`: 1–365, varsayılan 1. `durum` ve `kutu_id` isteğe bağlı. En yeni toplama önce gelir:
+
+```json
+{"eslesme_dk": 15,
+ "ozet": {"toplam": 5, "dogrulandi": 3, "sensor": 1, "dogrulanmadi": 1},
+ "toplamalar": [
+   {"kutu_id": "kutu3", "zaman": "2026-12-21T08:11:00", "durum": "dogrulandi",
+    "sensor": {"once": {"doluluk": 87.0, "zaman": "2026-12-21T08:10:00"}, "sonra": {"doluluk": 2.1, "zaman": "2026-12-21T08:11:00"}},
+    "butonlar": [{"bildirim_id": 12, "zaman": "2026-12-21T08:10:40", "kullanici_adi": "ayse"}]}
+ ]}
+```
+
+`zaman`: sensör düşüşü varsa düşüşten sonraki ölçümün zamanı, yoksa ilk butonun zamanı. `sensor` alanı sadece buton olan kayıtlarda `null`, `butonlar` alanı sadece sensör olan kayıtlarda boş liste.
+
+### Simülatör yönetimi (yönetici)
+
+| Uç nokta | Gövde | Cevap |
+|---|---|---|
+| `GET /simulator` | – | Durum (aşağıda) |
+| `POST /simulator/baslat` | `hiz` (1–120, varsayılan 1; sunum için 60), `otomatik_tur` (varsayılan true) | 200, durum. Zaten çalışıyorsa 409. |
+| `POST /simulator/durdur` | – | 200, durum (çalışmıyorsa da 200) |
+| `POST /simulator/tur` | – | 200, `{"toplanan": [{"kutu_id","once","sonra"}]}`: eşik ve üstü sanal kutuları hemen boşaltır. Simülasyon çalışmıyorsa 409. |
+| `POST /simulator/gecmis` | – | 200, `{"silinen","yazilan","toplama","tasma","durdurulan_canli"}`: sanal kutuların verisini silip son 14 günü yeniden üretir. Gerçek kutuya dokunmaz. Canlı simülasyon açıksa önce durdurulur. Birkaç saniye sürebilir. |
+
+Durum:
+
+```json
+{"calisiyor": true, "hiz": 60, "otomatik_tur": true, "aralik_sn": 5,
+ "baslangic": "2026-12-28T14:00:00", "sim_saati": "2026-12-29T02:00:00", "otomatik_durma": "2026-12-28T16:00:00"}
+```
+
+- Simülasyon API'nin içinde çalışır, kimsenin bilgisayarı açık kalmak zorunda değil. API yeniden başlarsa durur.
+- `hiz` 1'den büyükse (gösterim) 2 saat sonra kendiliğinden durur (`otomatik_durma`). `hiz: 1` durdurulana kadar çalışır.
+- Hızlı simülasyon verisi analizleri bozar. **Gösterimden sonra `POST /simulator/gecmis`** ile veriyi yenile.
+
+### Panel ne sıklıkla sormalı (öneri)
+
+Anlık bildirim (WebSocket/SSE) yok, panel düzenli aralıklarla sorar.
+
+| Uç nokta | Aralık |
+|---|---|
+| `/kutular`, `/uyarilar` | 30 sn (ESP32 60 sn'de bir ölçüm gönderir). Canlı simülasyon açıkken 5 sn. |
+| `/toplamalar` | 30 sn (yönetici sayfası açıkken) |
+| `/simulator` | 5 sn (yönetici sayfası açıkken) |
+| `/rota` | Kullanıcı isteyince ya da en sık 60 sn'de bir. Hesaplaması 0,5–1 sn sürer. |
+| `/rapor` | Sadece kullanıcı isteyince (~2 sn sürer) |
+| `/ayarlar`, `/kapilar`, `/yol-agi`, `/kampus-siniri` | Sayfa açılınca bir kez |
+
+Sekme arka plandayken ya da uygulama kapalıyken sormayı durdurun.
+
 
 ## API Referansı
 
