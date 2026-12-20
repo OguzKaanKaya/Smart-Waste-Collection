@@ -2,6 +2,19 @@
 
 > Taslak README. Tam doküman Aşama 11'de yazılacak.
 
+## Hızlı başlangıç (web ve mobil)
+
+API bulutta sürekli açık. Kurulum yapmadan doğrudan kullanabilirsin.
+
+- **Adres:** https://api-production-c832bc00.up.railway.app
+- **Deneme sayfası:** https://api-production-c832bc00.up.railway.app/docs. Bütün uç noktalar ve örnekler orada, "Try it out" ile denenebilir.
+- **Okuma (`GET`) anahtarsız çalışır:** `/kutular`, `/uyarilar`, `/rota`, `/rapor`, `/analiz/...`, `/kapilar`, `/yol-agi`, `/kampus-siniri`. Panel sadece veri gösteriyorsa anahtara gerek yok.
+- **Yazma (`POST`/`PUT`) için uygulama anahtarı gerekir.** Kutu ekleme, kutu ve kapı taşıma için. Anahtarı **Oğuz'dan** özelden iste. `X-API-Key` başlığında gönderilir. Uygulamada `.env` gibi git'e girmeyen bir dosyada tut (bkz. [API anahtarları](#5-api-anahtarları)).
+- CORS açık, tarayıcıdan doğrudan istek atılabilir.
+- Alanların ve cevapların ayrıntısı: [API Referansı](#api-referansı).
+
+Kendi bilgisayarında sahte veriyle çalışmak istersen bir sonraki bölüme bak.
+
 ## API'yi kendi bilgisayarında çalıştırma
 
 Bu bölüm web ve mobil paneli yapan arkadaşlar için. API'yi kendi bilgisayarında çalıştırıp sahte veriyle panel geliştirebilirsin. Komutlar proje klasöründe çalıştırılır.
@@ -260,11 +273,16 @@ Bu bölüm web/mobil paneli yapanlar için. Örnek cevaplar 6 Aralık 2026'da ve
 
 ### Giriş
 
-**Adres:** Bulutta `https://api-production-c832bc00.up.railway.app` (bkz. [Bulut](#bulut-railway)). Örneklerde `http://127.0.0.1:8000` kullanıldı. Başka bir cihazdan bağlanıyorsan `127.0.0.1` yerine API'nin çalıştığı bilgisayarın IP adresini yaz (bkz. [Telefondan ve emülatörden bağlanma](#6-telefondan-ve-emülatörden-bağlanma)). CORS açık.
+**Adres:**
+- **Ana adres (bulut):** `https://api-production-c832bc00.up.railway.app` (bkz. [Bulut](#bulut-railway)).
+- **Geliştirme için (yerel):** `http://127.0.0.1:8000`. API'yi kendi bilgisayarında çalıştırıyorsan bunu kullan (bkz. [API'yi kendi bilgisayarında çalıştırma](#apiyi-kendi-bilgisayarında-çalıştırma)). Başka bir cihazdan bağlanıyorsan `127.0.0.1` yerine API'nin çalıştığı bilgisayarın IP adresini yaz (bkz. [Telefondan ve emülatörden bağlanma](#6-telefondan-ve-emülatörden-bağlanma)).
+- Aşağıdaki örneklerde yerel adres yazıyor. Bulutta kullanırken başını ana adresle değiştir, yollar aynı.
+
+CORS açık.
 
 **API anahtarı:** `POST` ve `PUT` istekleri `X-API-Key` başlığında anahtar ister, `GET`'ler açıktır (bkz. [API anahtarları](#5-api-anahtarları)).
 
-**Deneme sayfası:** Tarayıcıda `http://127.0.0.1:8000/docs` adresini aç. Her uç noktayı orada "Try it out" ile deneyebilirsin.
+**Deneme sayfası:** `https://api-production-c832bc00.up.railway.app/docs` (yerelde `http://127.0.0.1:8000/docs`). Her uç noktayı orada "Try it out" ile deneyebilirsin.
 
 **Kutu durumları:** Durum, her kutunun **en son** ölçümüne göre belirlenir.
 
@@ -918,9 +936,13 @@ Gönderme aralığı `ayarlar.OLCUM_ARALIGI_SN` (60 sn). Toplama turları 08:00 
 
 ### Sunum gösterimi (`--hiz`)
 
+Sunumda simülatör **kendi bilgisayarından buluta karşı** çalıştırılır. Herkes aynı veriyi bulut adresinden görür. `ANAHTAR` yerine bulutun **ESP32 anahtarını** yaz (Railway → Variables → `ATIK_ESP32_ANAHTARI`):
+
 ```
-python simulator.py canli --hiz 60
+python simulator.py canli --hiz 60 --api https://api-production-c832bc00.up.railway.app --anahtar ANAHTAR
 ```
+
+Sadece kendi bilgisayarındaki API ile deniyorsan `--api` ve `--anahtar` gerekmez: `python simulator.py canli --hiz 60`
 
 - Simülatör kendi saatini tutar. Bu saat başlatıldığı andaki gerçek saatten başlar ve 60 kat hızlı akar: 1 gerçek dakika = 1 simülasyon saati. Varsayılan gönderme aralığı 5 sn olur.
 - Dolum (öğlen hızlı, gece yavaş, hafta sonu yavaş) ve otomatik turlar bu saate göre işler. Simülasyonda 08:00 ve 16:00 geldiğinde kendiliğinden tur olur.
@@ -930,13 +952,15 @@ python simulator.py canli --hiz 60
 Turu sadece elle yapmak istersen, otomatik turları kapat:
 
 ```
-python simulator.py canli --hiz 60 --otomatik-tur kapali
+python simulator.py canli --hiz 60 --api https://api-production-c832bc00.up.railway.app --anahtar ANAHTAR --otomatik-tur kapali
 ```
 
 **Bu mod sadece gösterim içindir.** Kayıtların zamanını yine sunucu (gerçek saat) yazar, ama dolum hızlandırılmış saate göre olur. Bu yüzden saatlik analizler ve taşma oranı bozulur.
 
-**Gösterimden sonra mutlaka sanal veriyi sıfırla:**
+**Gösterimden sonra mutlaka buluttaki sanal veriyi sıfırla.** Bu komut sunucunun içinde çalışır (Railway CLI ve SSH anahtarı gerekir, bkz. [Yönetim](#yönetim-railway-cli-proje-sahibi)):
 
 ```
-python simulator.py gecmis
+railway ssh -- python simulator.py gecmis
 ```
+
+Yerelde çalıştırılan `python simulator.py gecmis` **sadece kendi bilgisayarındaki** veritabanını (`atik.db`) sıfırlar, buluttaki veriye dokunmaz.
