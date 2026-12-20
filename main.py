@@ -4,7 +4,8 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, Security
+from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from typing import Annotated
@@ -13,10 +14,17 @@ from pydantic import BaseModel, Field, field_validator
 
 import calisma
 import yedek
-from anahtar import anahtar_hazirla, anahtar_kontrol
-from ayarlar import CORS_IZINLI
+import kimlik
+from anahtar import anahtar_hazirla, esp32_basligi
+from kimlik import ROLLER, giris_gerekli, yonetici_gerekli
+from ayarlar import CORS_IZINLI, SIFRE_MIN_UZUNLUK
 from analiz import dolum_hizi_ozeti, ortalamalar
 from db import (
+    aktif_yonetici_sayisi,
+    kullanici_ekle,
+    kullanici_getir,
+    kullanici_guncelle,
+    kullanicilari_getir,
     ayarlari_getir,
     ayarlari_guncelle,
     kapi_getir,
@@ -72,8 +80,7 @@ def konum_uyarilarini_yaz():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     tablolari_olustur()
-    for ad, kaynak in anahtar_hazirla().items():
-        logger.info("API anahtarı (%s): %s", ad, kaynak)
+    logger.info("ESP32 anahtarı: %s", anahtar_hazirla())
     konum_uyarilarini_yaz()
     degisince(konum_uyarilarini_yaz)
     calisma.baslat()  # sistem çalışma süresi kaydı
@@ -92,8 +99,9 @@ app = FastAPI(title="P13 - Akıllı Kampüs Atık Toplama API", lifespan=lifespa
 # CORS: başka adreste çalışan web panelinin tarayıcıdan API'yi çağırabilmesi için.
 app.add_middleware(CORSMiddleware, allow_origins=CORS_IZINLI, allow_methods=["*"], allow_headers=["*"])
 
-# Veri yazan uç noktalar (POST, PUT) API anahtarı ister; eksik/hatalıysa 401.
-ANAHTARLI = [Depends(anahtar_kontrol)]
+# Yetkiler: mevcut GET'ler açık. Yazma işlemleri yönetici girişi ister (401 giriş yok, 403 yönetici değil).
+# POST /olcum: ESP32 anahtarı (X-API-Key) ya da yönetici. Bkz. kimlik.py.
+YONETICI = [Depends(yonetici_gerekli)]
 
 
 @app.exception_handler(KonumVerisiHatasi)
@@ -134,6 +142,31 @@ class AyarGiris(BaseModel):
         return sorted(saatler) if saatler is not None else None
 
 
+KULLANICI_ADI_DESENI = r"^[a-z0-9_.-]{3,30}$"
+
+
+class GirisBilgisi(BaseModel):
+    kullanici_adi: str = Field(min_length=1, max_length=100)
+    sifre: str = Field(min_length=1, max_length=200)
+
+
+class SifreDegistir(BaseModel):
+    eski_sifre: str = Field(min_length=1, max_length=200)
+    yeni_sifre: str = Field(min_length=SIFRE_MIN_UZUNLUK, max_length=200)
+
+
+class KullaniciGiris(BaseModel):
+    kullanici_adi: str = Field(pattern=KULLANICI_ADI_DESENI)
+    sifre: str = Field(min_length=SIFRE_MIN_UZUNLUK, max_length=200)
+    rol: Literal[ROLLER]
+
+
+class KullaniciGuncelle(BaseModel):
+    rol: Literal[ROLLER] | None = None
+    aktif: bool | None = None
+    sifre: str | None = Field(None, min_length=SIFRE_MIN_UZUNLUK, max_length=200)
+
+
 @app.get("/")
 def kok():
     return {"durum": "çalışıyor"}
@@ -154,8 +187,14 @@ def konumlu_cevap(kayit):
     return {**kayit, "en_yakin_yol": en_yakin_yol(kayit["enlem"], kayit["boylam"])}
 
 
-@app.post("/olcum", status_code=201, dependencies=ANAHTARLI)
-def olcum_al(giris: OlcumGiris):
+@app.post("/olcum", status_code=201)
+def olcum_al(
+    giris: OlcumGiris,
+    anahtar: str | None = Security(esp32_basligi),
+    token: HTTPAuthorizationCredentials | None = Security(kimlik._bearer),
+):
+    # ESP32 anahtarı (X-API-Key) ya da yönetici token'ı.
+    kimlik.olcum_yetkisi_kontrol(anahtar, token)
     kutu_kontrol(giris.kutu_id)
     return olcum_ekle(giris.kutu_id, giris.doluluk)
 
@@ -166,13 +205,79 @@ def ayarlar_ucu():
     return ayarlari_getir()
 
 
-@app.put("/ayarlar", dependencies=ANAHTARLI)
-def ayarlar_guncelle_ucu(giris: AyarGiris):
-    # Sadece gönderilen alanlar değişir. (2. adımda: sadece yönetici.)
+@app.put("/ayarlar")
+def ayarlar_guncelle_ucu(giris: AyarGiris, kullanici: dict = Depends(yonetici_gerekli)):
+    # Sadece gönderilen alanlar değişir. Sadece yönetici.
     degisiklikler = giris.model_dump(exclude_none=True)
     if not degisiklikler:
         raise HTTPException(status_code=422, detail="En az bir alan gönderilmeli: esik, tur_saatleri, toplama_eslesme_dk")
-    return ayarlari_guncelle(degisiklikler, None)
+    return ayarlari_guncelle(degisiklikler, kullanici["kullanici_adi"])
+
+
+@app.post("/giris")
+def giris(bilgi: GirisBilgisi):
+    # Doğruysa 7 gün geçerli token. Hatalı → 401; art arda 5 hatalı → 429 (60 sn).
+    token, bitis, kullanici = kimlik.giris_yap(bilgi.kullanici_adi.strip().lower(), bilgi.sifre)
+    return {"token": token, "token_turu": "Bearer", "kullanici_adi": kullanici["kullanici_adi"],
+            "rol": kullanici["rol"], "bitis": bitis}
+
+
+@app.post("/cikis", status_code=204)
+def cikis(kullanici: dict = Depends(giris_gerekli)):
+    kimlik.cikis_yap(kullanici)
+    return Response(status_code=204)
+
+
+@app.get("/ben")
+def ben(kullanici: dict = Depends(giris_gerekli)):
+    return kimlik.kullanici_bilgisi(kullanici)
+
+
+@app.put("/ben/sifre", status_code=204)
+def ben_sifre(giris: SifreDegistir, kullanici: dict = Depends(giris_gerekli)):
+    # Eski şifre doğruysa değişir; bu cihaz dışındaki oturumlar kapanır.
+    if not kimlik.sifre_dogru_mu(giris.eski_sifre, kullanici["sifre_ozeti"]):
+        raise HTTPException(status_code=401, detail="Eski şifre hatalı")
+    kullanici_guncelle(kullanici["kullanici_adi"], {"sifre_ozeti": kimlik.sifre_ozeti(giris.yeni_sifre)})
+    kimlik.oturumlari_kapat(kullanici["kullanici_adi"], haric_token_ozeti=kullanici["token_ozeti"])
+    return Response(status_code=204)
+
+
+@app.get("/kullanicilar", dependencies=YONETICI)
+def kullanicilar():
+    return [kimlik.kullanici_bilgisi(k) for k in kullanicilari_getir()]
+
+
+@app.post("/kullanicilar", status_code=201, dependencies=YONETICI)
+def kullanici_ekle_ucu(giris: KullaniciGiris):
+    if not kullanici_ekle(giris.kullanici_adi, kimlik.sifre_ozeti(giris.sifre), giris.rol,
+                          simdi().isoformat(timespec="seconds")):
+        raise HTTPException(status_code=409, detail="Bu kullanıcı adı zaten var")
+    return kimlik.kullanici_bilgisi(kullanici_getir(giris.kullanici_adi))
+
+
+@app.put("/kullanicilar/{kullanici_adi}", dependencies=YONETICI)
+def kullanici_guncelle_ucu(kullanici_adi: str, giris: KullaniciGuncelle):
+    # Rol, aktiflik, şifre (sıfırlama). Değişince o kullanıcının oturumları kapanır.
+    hedef = kullanici_getir(kullanici_adi)
+    if hedef is None:
+        raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı")
+    alanlar = {}
+    if giris.rol is not None:
+        alanlar["rol"] = giris.rol
+    if giris.aktif is not None:
+        alanlar["aktif"] = int(giris.aktif)
+    if giris.sifre is not None:
+        alanlar["sifre_ozeti"] = kimlik.sifre_ozeti(giris.sifre)
+    if not alanlar:
+        raise HTTPException(status_code=422, detail="En az bir alan gönderilmeli: rol, aktif, sifre")
+    yonetici_kalmaz = (hedef["rol"] == kimlik.YONETICI and hedef["aktif"]
+                       and (alanlar.get("rol", hedef["rol"]) != kimlik.YONETICI or not alanlar.get("aktif", 1)))
+    if yonetici_kalmaz and aktif_yonetici_sayisi() <= 1:
+        raise HTTPException(status_code=409, detail="Son aktif yönetici pasif yapılamaz ya da toplayıcıya çevrilemez")
+    kullanici_guncelle(kullanici_adi, alanlar)
+    kimlik.oturumlari_kapat(kullanici_adi)
+    return kimlik.kullanici_bilgisi(kullanici_getir(kullanici_adi))
 
 
 @app.get("/kutular")
@@ -180,7 +285,7 @@ def kutular():
     return kutulari_durumla_getir()
 
 
-@app.post("/kutular", status_code=201, dependencies=ANAHTARLI)
+@app.post("/kutular", status_code=201, dependencies=YONETICI)
 def kutu_ekle_ucu(giris: KutuGiris):
     # Yeni kutu. Konum kampüs içinde ve yola yakın olmalı (422); kutu_id zaten varsa 409.
     konum_kontrol(kutu_konum_hatasi(giris.enlem, giris.boylam))
@@ -189,7 +294,7 @@ def kutu_ekle_ucu(giris: KutuGiris):
     return konumlu_cevap(kutu_getir(giris.kutu_id))
 
 
-@app.put("/kutular/{kutu_id}", dependencies=ANAHTARLI)
+@app.put("/kutular/{kutu_id}", dependencies=YONETICI)
 def kutu_konum_ucu(kutu_id: str, giris: KonumGiris):
     # Kutunun konumunu değiştirir (diğer bilgileri ve ölçümleri aynı kalır).
     kutu_kontrol(kutu_id)
@@ -203,7 +308,7 @@ def kapilar():
     return [konumlu_cevap(k) for k in kapilari_getir()]
 
 
-@app.put("/kapilar/{kapi_id}", dependencies=ANAHTARLI)
+@app.put("/kapilar/{kapi_id}", dependencies=YONETICI)
 def kapi_konum_ucu(kapi_id: str, giris: KonumGiris):
     # Kapı kampüs sınırı kontrolünden muaf, ama yol ağının üzerinde olmalı (422).
     if kapi_getir(kapi_id) is None:

@@ -4,8 +4,8 @@
 # Kullanım:
 #   python simulator.py gecmis  -> son 14 günün saatlik verisini doğrudan veritabanına yazar
 #   python simulator.py canli   -> API çalışırken, ESP32 gibi POST /olcum ile gerçek zamanlı gönderir.
-#       Her şeyi API üzerinden yapar (eksik sanal kutuyu da POST /kutular ile ekler), bu yüzden
-#       --api ile buluttaki API'ye karşı da çalışır.
+#       Her şeyi API üzerinden yapar (GET /kutular, GET /ayarlar, POST /olcum), bu yüzden --api ile buluttaki
+#       API'ye karşı da çalışır. Sanal kutular API'de yoksa önce "gecmis" çalıştırılmalı (kutuları o oluşturur).
 #   Bulutta "gecmis": sunucunun içinde çalıştırılır (railway ssh -- python simulator.py gecmis).
 #       --aralik SN  gönderme aralığı (varsayılan: ayarlar.OLCUM_ARALIGI_SN; --hiz ile 5 sn)
 #       --hiz K      SADECE GÖSTERİM İÇİN: simülasyon saati K kat hızlı akar (60: 1 gerçek dk = 1 sim saati);
@@ -35,7 +35,8 @@ from datetime import datetime, timedelta
 from anahtar import anahtar_oku
 from ayarlar import (
     API_ANAHTARI_BASLIGI,
-    API_ANAHTARLARI,
+    ESP32_ANAHTARI_DEGISKENI,
+    ESP32_ANAHTARI_DOSYASI,
     BASLANGIC_ESIK,
     BASLANGIC_TUR_SAATLERI,
     OLCUM_ARALIGI_SN,
@@ -202,23 +203,10 @@ def olcum_gonder(api, anahtar, kutu_id, doluluk):
         return False
 
 
-def sanal_kutulari_api_ile_kaydet(api, anahtar, mevcut):
-    # canli mod: veritabanında (yerel ya da bulut) olmayan sanal kutuları POST /kutular ile ekler.
-    # Var olan kutuya dokunulmaz (konumu API'den değiştirilmiş olabilir).
-    for kutu_id, enlem, boylam, _ in SANAL_KUTULAR:
-        if kutu_id in mevcut:
-            continue
-        numara = kutu_id.removeprefix("kutu")
-        govde = {"kutu_id": kutu_id, "ad": f"Sanal Kutu {numara}", "tur": "genel",
-                 "enlem": enlem, "boylam": boylam, "gercek": False}
-        try:
-            api_istek(api, "/kutular", govde, anahtar)
-            print(f"{kutu_id} API'ye eklendi.")
-        except urllib.error.HTTPError as hata:
-            if hata.code == 401:
-                raise AnahtarHatasi from hata
-            if hata.code != 409:  # 409: bu arada eklenmiş, sorun yok
-                sys.exit(f"{kutu_id} eklenemedi (HTTP {hata.code}): {hata.read().decode(errors='replace')}")
+def eksik_sanal_kutular(mevcut):
+    # canli mod: veritabanında (yerel ya da bulut) olmayan sanal kutular. Kutu eklemek yönetici işi olduğu için
+    # simülatör eklemez; kutuları "gecmis" oluşturur.
+    return [kutu_id for kutu_id, _, _, _ in SANAL_KUTULAR if kutu_id not in mevcut]
 
 
 def api_ayarlari(api):
@@ -271,14 +259,15 @@ def canli(aralik, hiz, api, anahtar, otomatik_tur=True):
     # Dolumdaki saat/gün etkisi ve otomatik turlar (ayarlardaki tur saatleri) bu saate göre işler.
     # Kayıt zamanını sunucu yazar; hiz > 1 sadece gösterim içindir ve analizi bozar.
     if not anahtar:
-        sys.exit(f"API anahtarı yok. --anahtar ile ver ya da API'yi bir kez başlat ({API_ANAHTARLARI['esp32'][1]} oluşur).")
+        sys.exit(f"API anahtarı yok. --anahtar ile ver ya da API'yi bir kez başlat ({ESP32_ANAHTARI_DOSYASI} oluşur).")
     try:
         son = {k["kutu_id"]: k["doluluk"] for k in api_istek(api, "/kutular")}
-        sanal_kutulari_api_ile_kaydet(api, anahtar, son)
-    except AnahtarHatasi:
-        sys.exit(f"API anahtarı kabul edilmedi (401). Simülatörün anahtarı, {api} adresindeki API'nin anahtarıyla aynı olmalı.")
     except (urllib.error.URLError, OSError) as hata:
         sys.exit(f"API'ye ulaşılamadı ({api}): {hata}\nÖnce API'yi başlat: uvicorn main:app")
+    eksik = eksik_sanal_kutular(son)
+    if eksik:
+        sys.exit(f"Bu sanal kutular API'de yok: {', '.join(eksik)}. Önce 'gecmis' çalıştır, kutuları o oluşturur\n"
+                 "(yerelde: python simulator.py gecmis, bulutta: railway ssh -- python simulator.py gecmis).")
     doluluklar = {}
     for kutu_id, _, _, _ in SANAL_KUTULAR:
         d = son.get(kutu_id)
@@ -345,7 +334,7 @@ def main():
                    help="Saatli toplama turları (varsayılan acik); kapali: tur sadece t + Enter ile")
     c.add_argument("--api", default=VARSAYILAN_API, help=f"API adresi (varsayılan {VARSAYILAN_API})")
     c.add_argument("--anahtar", default=None,
-                   help=f"API anahtarı (varsayılan: ESP32 anahtarı, {API_ANAHTARLARI['esp32'][0]} ya da {API_ANAHTARLARI['esp32'][1]})")
+                   help=f"ESP32 anahtarı (varsayılan: {ESP32_ANAHTARI_DEGISKENI} ortam değişkeni ya da {ESP32_ANAHTARI_DOSYASI})")
     arguman = ayristirici.parse_args()
 
     if arguman.mod == "gecmis":
@@ -354,7 +343,7 @@ def main():
         aralik = arguman.aralik
         if aralik is None:
             aralik = GOSTERIM_ARALIGI_SN if arguman.hiz != 1 else OLCUM_ARALIGI_SN
-        anahtar = arguman.anahtar or anahtar_oku("esp32")
+        anahtar = arguman.anahtar or anahtar_oku()
         canli(aralik, arguman.hiz, arguman.api, anahtar, arguman.otomatik_tur == "acik")
 
 

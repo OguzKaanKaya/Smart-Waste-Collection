@@ -74,18 +74,20 @@ CALISMA_KAYIT_ARALIGI_SN = 60
 # Panelin adresi belli olunca buraya yazılıp daraltılabilir, ör. ["https://panel.ornek.com"].
 CORS_IZINLI = ["*"]
 
-# API anahtarları: POST ve PUT istekleri bu başlıkta anahtar göndermeli (GET'ler açık).
-# İki bağımsız anahtar, ikisi de yazmada geçerli: "esp32" (ESP32 ve simülatör), "uygulama" (web/mobil).
-# Anahtarlar git'e girmez: her biri önce kendi ortam değişkenine, yoksa kendi dosyasına bakar.
-# İkisi de yoksa API ilk açılışta dosyayı rastgele bir anahtarla oluşturur.
+# ESP32 anahtarı: POST /olcum bu başlıkta gönderilir (ESP32 ve simülatör). Git'e girmez:
+# önce ortam değişkenine, yoksa dosyaya bakılır; ikisi de yoksa API ilk açılışta dosyayı oluşturur.
+# (9c-2'de uygulama anahtarı kaldırıldı; web/mobil kullanıcı girişi kullanır.)
 API_ANAHTARI_BASLIGI = "X-API-Key"
-API_ANAHTARLARI = {
-    # ad: (ortam değişkeni, dosya)
-    "esp32": ("ATIK_ESP32_ANAHTARI", "api_anahtari_esp32.txt"),
-    "uygulama": ("ATIK_UYGULAMA_ANAHTARI", "api_anahtari_uygulama.txt"),
-}
+ESP32_ANAHTARI_DEGISKENI = "ATIK_ESP32_ANAHTARI"
+ESP32_ANAHTARI_DOSYASI = "api_anahtari_esp32.txt"
 # Aşama 9'daki tek anahtar dosyası; varsa açılışta ESP32 anahtar dosyası olarak adı değiştirilir.
 ESKI_API_ANAHTARI_DOSYASI = "api_anahtari.txt"
+
+# Kullanıcı girişi (kimlik.py): token geçerlilik süresi, hatalı giriş sınırı, en kısa şifre.
+TOKEN_GECERLILIK_GUN = 7
+GIRIS_DENEME_SINIRI = 5   # aynı kullanıcı adıyla art arda bu kadar hatalı denemeden sonra
+GIRIS_BEKLEME_SN = 60     # bu kadar saniye beklenir (429)
+SIFRE_MIN_UZUNLUK = 8
 
 # Kampüs kapıları (toplama aracı bir kapıdan girer, aynı kapıdan çıkar; "depo" yerine).
 # Bu değerler sadece ilk kurulumda veritabanına yazılır; sonra PUT /kapilar/{kapi_id} ile değişir.

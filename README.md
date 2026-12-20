@@ -8,11 +8,11 @@ API bulutta sürekli açık. Kurulum yapmadan doğrudan kullanabilirsin.
 
 - **Adres:** https://api-production-c832bc00.up.railway.app
 - **Deneme sayfası:** https://api-production-c832bc00.up.railway.app/docs. Bütün uç noktalar ve örnekler orada, "Try it out" ile denenebilir.
-- **Okuma (`GET`) anahtarsız çalışır:** `/kutular`, `/uyarilar`, `/rota`, `/rapor`, `/analiz/...`, `/kapilar`, `/yol-agi`, `/kampus-siniri`. Panel sadece veri gösteriyorsa anahtara gerek yok.
-- **Yazma (`POST`/`PUT`) için uygulama anahtarı gerekir.** Kutu ekleme, kutu ve kapı taşıma için. Anahtarı **Oğuz'dan** özelden iste. `X-API-Key` başlığında gönderilir. Uygulamada `.env` gibi git'e girmeyen bir dosyada tut (bkz. [API anahtarları](#5-api-anahtarları)).
+- **Okuma (`GET`) giriş gerektirmez:** `/kutular`, `/uyarilar`, `/rota`, `/rapor`, `/analiz/...`, `/kapilar`, `/yol-agi`, `/kampus-siniri`. Panel sadece veri gösteriyorsa giriş gerekmez.
+- **Yazma işlemleri kullanıcı girişi ister.** `POST /giris` ile token alınır ve `Authorization: Bearer TOKEN` başlığıyla gönderilir. İki rol var: **yönetici** (her şey) ve **toplayıcı** (okuma ve "toplandı"). Hesabını **Oğuz'dan** (ya da bir yöneticiden) iste. Uygulama anahtarı artık yok (bkz. [Yetkiler](#5-yetkiler-kullanıcı-girişi-ve-esp32-anahtarı)).
 - CORS açık, tarayıcıdan doğrudan istek atılabilir.
 - Alanların ve cevapların ayrıntısı: [API Referansı](#api-referansı).
-- **Yakında:** Kullanıcı girişi, roller, "toplandı" butonu, ayarlar ve simülatör yönetimi. Uç nokta taslağı: [Yeni uç noktalar](#yeni-uç-noktalar-giriş-roller-toplama-ayarlar-simülatör-aşama-9c-taslak). Uygulama anahtarı yerini girişe bırakacak.
+- **Yeni uç noktalar** (giriş, roller, ayarlar, "toplandı", simülatör) adım adım geliyor: [Yeni uç noktalar](#yeni-uç-noktalar-giriş-roller-toplama-ayarlar-simülatör-aşama-9c-taslak).
 
 Kendi bilgisayarında sahte veriyle çalışmak istersen bir sonraki bölüme bak.
 
@@ -81,42 +81,47 @@ Canlı veri görmek istersen **ikinci bir terminalde** (aynı klasörde, `activa
 python simulator.py canli
 ```
 
-### 5. API anahtarları
+### 5. Yetkiler: kullanıcı girişi ve ESP32 anahtarı
 
-Veri yazan istekler (`POST /olcum`, `POST /kutular`, `PUT /kutular/{kutu_id}`, `PUT /kapilar/{kapi_id}`) **`X-API-Key`** başlığında anahtar ister. Anahtar yoksa ya da yanlışsa `401` döner. `GET` istekleri anahtarsız çalışır.
+- **Okuma (`GET`) herkese açık**, giriş gerekmez.
+- **Yazma işlemleri kullanıcı girişi ister.** Kim neyi yapabilir: [Roller ve yetkiler](#roller-ve-yetkiler).
+- **`POST /olcum`** ESP32 anahtarıyla (`X-API-Key` başlığı) ya da yönetici girişiyle yapılır.
 
-**İki ayrı anahtar var.** İkisi de yazma işlemlerinde geçerli. Birbirinden bağımsızlar, biri değişince diğeri çalışmaya devam eder.
-
-| Anahtar | Kime verilir | Ortam değişkeni | Yerel dosya |
-|---|---|---|---|
-| **ESP32 anahtarı** | Mekatronik ekip (ESP32 koduna) ve simülatörü çalıştıran kişi | `ATIK_ESP32_ANAHTARI` | `api_anahtari_esp32.txt` |
-| **Uygulama anahtarı** | Web/mobil ekip | `ATIK_UYGULAMA_ANAHTARI` | `api_anahtari_uygulama.txt` |
-
-- Her ekip sadece kendi anahtarını alır. Uygulama anahtarı sızarsa (uygulama dosyasının içinden çıkarılabilir) sadece o değiştirilir, ESP32'ye dokunmak gerekmez.
-- Anahtarlar özelden iletilir. Repoya, koda, ekran görüntüsüne ya da grup sohbetine konmaz.
-
-**Yerelde:**
-- API ilk açılışta proje klasöründe eksik olan anahtar dosyasını rastgele bir anahtarla oluşturur. Terminalde örneğin `API anahtarı (uygulama): api_anahtari_uygulama.txt (yeni oluşturuldu)` yazar.
-- Eski tek anahtar dosyası (`api_anahtari.txt`) varsa adı `api_anahtari_esp32.txt` olarak değiştirilir. Yani eski anahtar ESP32 anahtarı olarak çalışmaya devam eder.
-- Anahtarı görmek için: Windows'ta `type api_anahtari_uygulama.txt`, Mac'te `cat api_anahtari_uygulama.txt`.
-- Anahtarı değiştirmek için dosyanın içeriğini değiştir. API'yi yeniden başlatmak gerekmez.
-- Dosya yerine ortam değişkeni de kullanılabilir. Varsa dosyadan önce gelir. Değişkeni API'yi başlatacağın terminalde ayarla:
-  - Windows (PowerShell): `$env:ATIK_UYGULAMA_ANAHTARI = "anahtarin"`
-  - Mac: `export ATIK_UYGULAMA_ANAHTARI="anahtarin"`
-- Dosyalar git'e girmez (`.gitignore`'da `api_anahtari*.txt`).
-- Simülatör `--anahtar` verilmezse ESP32 anahtarını kendisi okur. Başka bir bilgisayardaki API'ye gönderiyorsan o API'nin ESP32 anahtarını ver: `python simulator.py canli --api http://192.168.1.50:8000 --anahtar ANAHTAR`
-- `/docs` sayfasında sağ üstteki **Authorize** düğmesine iki anahtardan birini yaz. Sonra POST/PUT istekleri "Try it out" ile denenebilir.
-
-**Bulutta:** Anahtarlar Railway'de ortam değişkeni olarak durur, yerel anahtarlardan farklıdır (bkz. [Bulut](#bulut-railway)).
-
-**Web/mobil uygulamada anahtarı saklama:**
-- Anahtar koda yazılmaz. Uygulamanın kendi klasöründe **git'e girmeyen** bir dosyada tutulur, genelde `.env`.
-- `.env` uygulamanın `.gitignore`'una eklenir. Repoya sadece değerleri boş bir `.env.example` konur, böylece hangi değişkenin gerektiği görünür:
+**Kullanıcı girişi:**
+- `POST /giris` ile kullanıcı adı ve şifre gönderilir, 7 gün geçerli bir token döner.
+- Token her istekte `Authorization: Bearer TOKEN` başlığıyla gönderilir. Ayrıntılar: [Giriş ve token](#giriş-ve-token).
+- **Yerelde ilk yönetici hesabı:**
 
   ```
-  # .env.example (repoya girer, değer yok). Adlara aracın istediği önek eklenir, ör. Vite'ta VITE_ATIK_API_ANAHTARI
+  python kullanici.py olustur kullaniciadin --rol yonetici
+  ```
+
+  Komut rastgele bir şifre üretir ve **bir kez** ekrana yazar. Diğer hesaplar `POST /kullanicilar` ile (panelden) açılır. Şifre unutulursa: `python kullanici.py sifirla kullaniciadin`. Hesapları görmek için: `python kullanici.py liste`.
+- `/docs` sayfasında önce `POST /giris`'i "Try it out" ile çalıştır. Dönen `token`'ı sağ üstteki **Authorize** → **HTTPBearer** kutusuna yapıştır.
+
+**ESP32 anahtarı** (sadece `POST /olcum`): Mekatronik ekip (ESP32 koduna) ve simülatörü çalıştıran kişi kullanır.
+
+| | Ortam değişkeni | Yerel dosya |
+|---|---|---|
+| ESP32 anahtarı | `ATIK_ESP32_ANAHTARI` | `api_anahtari_esp32.txt` |
+
+- API ilk açılışta dosya yoksa rastgele bir anahtarla oluşturur. Ortam değişkeni varsa dosyadan önce gelir.
+- Anahtarı görmek için: Windows'ta `type api_anahtari_esp32.txt`, Mac'te `cat api_anahtari_esp32.txt`. Değiştirmek için dosyanın içeriğini değiştir, API'yi yeniden başlatmak gerekmez.
+- Eski anahtar dosyaları (`api_anahtari.txt`) varsa adı `api_anahtari_esp32.txt` yapılır. `api_anahtari_uygulama.txt` artık kullanılmıyor, silebilirsin.
+- Dosyalar git'e girmez (`.gitignore`'da `api_anahtari*.txt`).
+- Simülatör `--anahtar` verilmezse ESP32 anahtarını kendisi okur. Başka bir bilgisayardaki API'ye gönderiyorsan o API'nin ESP32 anahtarını ver: `python simulator.py canli --api http://192.168.1.50:8000 --anahtar ANAHTAR`
+- `/docs`'ta `POST /olcum`'u anahtarla denemek için Authorize → **APIKeyHeader**.
+
+**Bulutta:** ESP32 anahtarı Railway'de ortam değişkeni olarak durur. Bulutun kullanıcıları da yerelden ayrıdır (bkz. [Bulut](#bulut-railway)).
+
+**Web/mobil uygulamada:**
+- Uygulamada **anahtar yok**. Kullanıcı giriş ekranından girer, uygulama dönen token'ı kullanır.
+- Token'ı mobilde güvenli depoda (iOS Keychain, Android Keystore / `flutter_secure_storage`, Expo `SecureStore`), webde `sessionStorage` ya da `localStorage`'da tut. Token koda, git'e ya da `.env`'e **konmaz**, her kullanıcının kendine aittir.
+- `.env` sadece ortama göre değişen ayarlar içindir, örneğin API adresi. `.env` uygulamanın `.gitignore`'una eklenir. Repoya örnek bir `.env.example` konur:
+
+  ```
+  # .env.example (repoya girer). Adlara aracın istediği önek eklenir, ör. Vite'ta VITE_ATIK_API_ADRESI
   ATIK_API_ADRESI=https://api-production-c832bc00.up.railway.app
-  ATIK_API_ANAHTARI=
   ```
 
   ```
@@ -125,33 +130,27 @@ Veri yazan istekler (`POST /olcum`, `POST /kutular`, `PUT /kutular/{kutu_id}`, `
   .env.local
   ```
 
-- Kullandığınız araç `.env` değişkenini koda nasıl veriyorsa öyle okuyun. Örnekler:
-  - Vite: değişken adı `VITE_` ile başlar, kodda `import.meta.env.VITE_ATIK_API_ANAHTARI`.
-  - Expo: değişken adı `EXPO_PUBLIC_` ile başlar.
-  - Flutter: `--dart-define` ya da `flutter_dotenv` paketi.
-- Uygulama sadece veri okuyorsa (GET) anahtara hiç gerek yok. Anahtarı sadece yazma yapan ekranlar (kutu ekleme/taşıma, kapı taşıma) kullansın.
-- Bu değişkenler derlenen uygulamanın içine gömülür, yani gizli değildir. `.env` sadece anahtarın git'e ve GitHub'a girmesini engeller. Bu yüzden uygulama anahtarı ESP32'ninkinden ayrı tutuluyor.
+- `.env` değişkenleri araca göre okunur. Vite'ta değişken adı `VITE_` ile başlar, kodda `import.meta.env.VITE_ATIK_API_ADRESI`. Expo'da `EXPO_PUBLIC_` ile başlar. Flutter'da `--dart-define` ya da `flutter_dotenv` kullanılır.
+- `401` gelirse token'ı sil ve giriş ekranına dön. `403` gelirse kullanıcının rolü o işlem için yetmiyordur.
 
-İstek örneği:
-
-```
-POST http://127.0.0.1:8000/olcum
-Content-Type: application/json
-X-API-Key: ANAHTAR
-
-{"kutu_id": "kutu1", "doluluk": 45.5}
-```
-
-Uygulamadan (JavaScript, Vite):
+Örnek (JavaScript, Vite):
 
 ```js
 const API = import.meta.env.VITE_ATIK_API_ADRESI;
-const ANAHTAR = import.meta.env.VITE_ATIK_API_ANAHTARI;
 
-fetch(`${API}/kutular/kutu5`, {
-  method: "PUT",
-  headers: { "Content-Type": "application/json", "X-API-Key": ANAHTAR },
-  body: JSON.stringify({ enlem: 40.95199, boylam: 29.39292 }),
+// Giriş
+const cevap = await fetch(`${API}/giris`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ kullanici_adi: "ayse", sifre: girilenSifre }),
+});
+const { token, rol } = await cevap.json();
+sessionStorage.setItem("token", token);
+
+// Yetki isteyen bir istek
+await fetch(`${API}/kutular/kutu3/toplandi`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${sessionStorage.getItem("token")}` },
 });
 ```
 
@@ -204,15 +203,12 @@ API bulutta sürekli açık. Herkes aynı canlı veriyi her yerden görür.
 - Railway Hobby planı. Bölge EU West (Amsterdam), tek kopya, uyku modu kapalı.
 - Veritabanı kalıcı diskte (`/data/atik.db`). Yeniden başlatma ve yeni dağıtım veriyi silmez.
 - Bütün zamanlar İstanbul saatiyle yazılır. Bu, kodda sabit (`ayarlar.SAAT_DILIMI`), sunucunun saat dilimine bağlı değil.
-- **Bulutun anahtarları yerel anahtarlardan farklı.** Railway panelinde servis → Variables:
-  - `ATIK_ESP32_ANAHTARI`: mekatronik ekip ve simülatör için.
-  - `ATIK_UYGULAMA_ANAHTARI`: web/mobil ekip için.
-  - Anahtarları özelden ilet (bkz. [API anahtarları](#5-api-anahtarları)).
-- **Anahtar değiştirme:** Yeni anahtar terminale yazılmadan, örneğin Python ile üretilip Railway'e verilir:
-  `python -c "import secrets;print(secrets.token_urlsafe(32),end='')" | railway variable set ATIK_UYGULAMA_ANAHTARI --stdin`
-  - Railway servisi yeni değerle yeniden başlatır, birkaç saniye kesinti olur. Diğer anahtar etkilenmez.
-  - Sonra yeni anahtarı panelden alıp ilgili ekibe ilet. Eski anahtar artık 401 alır.
-- `GET` istekleri anahtarsız çalışır. Panel sadece veri okuyorsa anahtara gerek yok.
+- **ESP32 anahtarı** yerel anahtardan farklı: Railway panelinde servis → Variables → `ATIK_ESP32_ANAHTARI`. Mekatronik ekibe ve simülatörü çalıştıracak kişiye özelden ilet.
+- **ESP32 anahtarını değiştirme:** Yeni anahtar terminale yazılmadan, örneğin Python ile üretilip Railway'e verilir:
+  `python -c "import secrets;print(secrets.token_urlsafe(32),end='')" | railway variable set ATIK_ESP32_ANAHTARI --stdin`
+  Railway servisi yeni değerle yeniden başlatır, birkaç saniye kesinti olur. Sonra yeni anahtarı ESP32 koduna yaz.
+- **Kullanıcılar:** Bulutun kendi kullanıcıları var. İlk yönetici hesabı sunucuda açılır (aşağıdaki tabloda). Diğer hesapları yönetici panelden açar.
+- `GET` istekleri giriş gerektirmez. Panel sadece veri okuyorsa giriş gerekmez.
 
 ### ESP32'den gönderme
 
@@ -238,6 +234,8 @@ Gerekenler: [Railway CLI](https://docs.railway.com/guides/cli), `railway login`,
 | Dağıtım durumu | `railway deployment list` |
 | Loglar | `railway logs` |
 | Bellek/CPU | `railway metrics` |
+| İlk yönetici hesabı (şifre bir kez ekrana yazılır, kendi terminalinde çalıştır) | `railway ssh -- python kullanici.py olustur kullaniciadin --rol yonetici` |
+| Unutulan şifre | `railway ssh -- python kullanici.py sifirla kullaniciadin` |
 | Bulutta 14 günlük sanal veri üretme | `railway ssh -- python simulator.py gecmis` |
 | Yerelden buluta canlı simülatör | `python simulator.py canli --api https://api-production-c832bc00.up.railway.app --anahtar ANAHTAR` |
 | Yedekleri listeleme | `railway volume files --volume api-volume list yedek` |
@@ -275,7 +273,7 @@ Kod yerel klasörden değil GitHub'dan alınır. Bu yüzden git'te olmayan dosya
 | Adım | Kapsam | Durum |
 |---|---|---|
 | 1 | Ayarlar (`/ayarlar`) | **yayında** |
-| 2 | Giriş ve roller (`/giris`, `/ben`, `/kullanicilar`). **Uygulama anahtarı kaldırılır.** | yapılacak |
+| 2 | Giriş ve roller (`/giris`, `/ben`, `/kullanicilar`). **Uygulama anahtarı kaldırılır.** | **yayında** |
 | 3 | Kutu düzenleme, pasif yapma | yapılacak |
 | 4 | "Toplandı" butonu, `/toplamalar` | yapılacak |
 | 5 | Simülatör yönetimi (`/simulator`) | yapılacak |
@@ -292,7 +290,7 @@ Kod yerel klasörden değil GitHub'dan alınır. Bu yüzden git'te olmayan dosya
 | Kutu ekleme, düzenleme, pasif yapma ve geri açma; kapı taşıma; `PUT /ayarlar`; `/kullanicilar`; `GET /toplamalar`; `/simulator/...` | Sadece yönetici |
 | `POST /olcum` | ESP32 anahtarı (`X-API-Key`) ya da yönetici |
 
-**Uygulama anahtarı 2. adımda kaldırılır.** Uygulama yazma işlemlerini artık token ile yapar. ESP32 anahtarı aynen kalır.
+**Uygulama anahtarı kaldırıldı.** Uygulama yazma işlemlerini token ile yapar. ESP32 anahtarı aynen kaldı.
 
 ### Giriş ve token
 
@@ -345,7 +343,6 @@ Kullanıcılar silinmez, pasif yapılır. Böylece kimin hangi toplamayı bildir
 
 `PUT /ayarlar` (yönetici). Gövdedeki alanların hepsi isteğe bağlı, sadece gönderilen değişir. Boş gövde → 422.
 
-> **Geçiş:** 2. adım yayınlanana kadar `PUT /ayarlar` mevcut anahtarlardan biriyle (`X-API-Key`) çalışır. 2. adımda yönetici token'ı ister.
 
 
 | Alan | Kural |
@@ -475,7 +472,7 @@ Bu bölüm web/mobil paneli yapanlar için. Örnek cevaplar 6 Aralık 2026'da ve
 
 CORS açık.
 
-**API anahtarı:** `POST` ve `PUT` istekleri `X-API-Key` başlığında anahtar ister, `GET`'ler açıktır (bkz. [API anahtarları](#5-api-anahtarları)).
+**Yetkiler:** `GET`'ler açıktır. Yazma işlemleri kullanıcı girişi (`Authorization: Bearer TOKEN`) ister. `POST /olcum` ESP32 anahtarıyla (`X-API-Key`) ya da yönetici girişiyle yapılır (bkz. [Yetkiler](#5-yetkiler-kullanıcı-girişi-ve-esp32-anahtarı), [Roller ve yetkiler](#roller-ve-yetkiler)).
 
 **Deneme sayfası:** `https://api-production-c832bc00.up.railway.app/docs` (yerelde `http://127.0.0.1:8000/docs`). Her uç noktayı orada "Try it out" ile deneyebilirsin.
 
@@ -525,9 +522,9 @@ GeoJSON standardı `[boylam, enlem]` sırasını kullanır; dosyalar geojson.io 
 **Ortalamalar:** Önce her kutunun kendi ortalaması alınır, sonra kutular arasında ortalama yapılır. Böylece sık ölçüm gönderen bir kutu sonucu tek başına belirlemez.
 
 **Hata cevapları:**
-- `401`: `POST`/`PUT` isteğinde anahtar yok ya da yanlış: `{"detail":"API anahtarı eksik veya hatalı (X-API-Key başlığı)"}`. Anahtar kontrolü gövde kontrolünden önce yapılır.
+- `401`: Giriş yok, token geçersiz ya da süresi dolmuş: `{"detail":"Giriş gerekli"}`. `POST /olcum`'da ne ESP32 anahtarı ne yönetici girişi var: `{"detail":"ESP32 anahtarı (X-API-Key) ya da yönetici girişi gerekli"}`. Yetki kontrolü gövde kontrolünden önce yapılır.
+- `403`: Giriş var ama rol yetmiyor: `{"detail":"Bu işlem için yönetici yetkisi gerekli"}`.
 - `404`, `409` ve `422` (bizim kontrolümüz): `{"detail": "açıklama"}`
-- `503`: Sunucuda hiç API anahtarı ayarlı değil (iki anahtarın da ne dosyası ne ortam değişkeni var): `{"detail":"Sunucuda API anahtarı ayarlı değil"}`. API'yi yeniden başlatmak yeni dosya oluşturur.
 - `503`: Kampüs sınırı veya yol dosyası yok ya da bozuk. Sadece konum kullanan uç noktalarda (kutu ekleme/taşıma, kapılar, kampüs sınırı, yol ağı) döner, örneğin `{"detail":"Konum verisi kullanılamıyor: kampus_siniri.geojson bulunamadı"}`.
 - `422` (parametre veya gövde biçimi hatalı): `detail` bir listedir. Her elemanda hatalı alanın yeri (`loc`) ve mesajı (`msg`) bulunur. Örnek:
 
@@ -556,6 +553,8 @@ API'nin çalışıp çalışmadığını kontrol eder.
 ---
 
 ### POST /olcum
+
+**Yetki:** ESP32 anahtarı (`X-API-Key`) ya da yönetici girişi.
 
 Bir kutunun doluluk ölçümünü kaydeder. ESP32 (ve simülatör) bunu kullanır. Zamanı sunucu yazar.
 
@@ -588,7 +587,8 @@ X-API-Key: ANAHTAR
 
 | Kod | Ne zaman |
 |---|---|
-| `401` | API anahtarı yok ya da yanlış (`X-API-Key` başlığı) |
+| `401` | ESP32 anahtarı yanlış ya da yok, yönetici girişi de yok |
+| `403` | Token var ama kullanıcı yönetici değil |
 | `404` | Kutu yok: `{"detail":"Kutu bulunamadı"}` |
 | `422` | `doluluk` 0'dan küçük ya da 100'den büyük, sayı değil ya da hiç yok. `kutu_id` eksik. JSON bozuk. |
 
@@ -800,6 +800,8 @@ Kutuları ortalama dolum hızına göre, **en hızlı dolan önce** olacak şeki
 
 ### POST /kutular
 
+**Yetki:** yönetici.
+
 Yeni kutu ekler.
 
 **Gövde (JSON):**
@@ -817,7 +819,7 @@ Yeni kutu ekler.
 ```
 POST http://127.0.0.1:8000/kutular
 Content-Type: application/json
-X-API-Key: ANAHTAR
+Authorization: Bearer TOKEN
 
 {"kutu_id": "test3", "ad": "T3", "tur": "geri_donusum", "gercek": true, "enlem": 40.950623, "boylam": 29.388827}
 ```
@@ -832,7 +834,8 @@ X-API-Key: ANAHTAR
 
 | Kod | Ne zaman |
 |---|---|
-| `401` | API anahtarı yok ya da yanlış (`X-API-Key` başlığı) |
+| `401` | Giriş yok ya da token geçersiz |
+| `403` | Kullanıcı yönetici değil |
 | `409` | `kutu_id` zaten var: `{"detail":"Bu kutu_id zaten var"}` |
 | `422` | Konum kampüs dışında: `{"detail":"Konum kampüs sınırı dışında"}` |
 | `422` | Yola uzak: `{"detail":"Konum en yakın yoldan 30 m'den uzak (en yakın: Yol 11, 49.6 m)"}` |
@@ -843,6 +846,8 @@ X-API-Key: ANAHTAR
 
 ### PUT /kutular/{kutu_id}
 
+**Yetki:** yönetici.
+
 Bir kutunun konumunu değiştirir. Kutunun diğer bilgileri ve ölçümleri aynı kalır.
 
 **Gövde (JSON):** `enlem` ve `boylam` (ikisi de zorunlu).
@@ -852,7 +857,7 @@ Bir kutunun konumunu değiştirir. Kutunun diğer bilgileri ve ölçümleri ayn�
 ```
 PUT http://127.0.0.1:8000/kutular/kutu3
 Content-Type: application/json
-X-API-Key: ANAHTAR
+Authorization: Bearer TOKEN
 
 {"enlem": 40.951534, "boylam": 29.386647}
 ```
@@ -867,7 +872,8 @@ X-API-Key: ANAHTAR
 
 | Kod | Ne zaman |
 |---|---|
-| `401` | API anahtarı yok ya da yanlış (`X-API-Key` başlığı) |
+| `401` | Giriş yok ya da token geçersiz |
+| `403` | Kullanıcı yönetici değil |
 | `404` | Kutu yok: `{"detail":"Kutu bulunamadı"}` |
 | `422` | Konum kampüs dışında veya yola 30 m'den uzak (mesajlar `POST /kutular` ile aynı). `enlem`/`boylam` eksik ya da aralık dışında. |
 | `503` | Sınır veya yol dosyası okunamıyor. |
@@ -897,6 +903,8 @@ Kampüs kapılarını listeler. Toplama aracı bir kapıdan girip aynı kapıdan
 
 ### PUT /kapilar/{kapi_id}
 
+**Yetki:** yönetici.
+
 Bir kapının konumunu değiştirir. Kapı kampüs sınırının dışında olabilir, ama yol ağının üzerinde olmalı.
 
 **Gövde (JSON):** `enlem` ve `boylam` (ikisi de zorunlu).
@@ -906,7 +914,7 @@ Bir kapının konumunu değiştirir. Kapı kampüs sınırının dışında olab
 ```
 PUT http://127.0.0.1:8000/kapilar/kapiA
 Content-Type: application/json
-X-API-Key: ANAHTAR
+Authorization: Bearer TOKEN
 
 {"enlem": 40.951631, "boylam": 29.393178}
 ```
@@ -917,7 +925,8 @@ X-API-Key: ANAHTAR
 
 | Kod | Ne zaman |
 |---|---|
-| `401` | API anahtarı yok ya da yanlış (`X-API-Key` başlığı) |
+| `401` | Giriş yok ya da token geçersiz |
+| `403` | Kullanıcı yönetici değil |
 | `404` | Kapı yok: `{"detail":"Kapı bulunamadı"}` |
 | `422` | Yol üzerinde değil: `{"detail":"Kapı yol ağının üzerinde değil (en yakın: Yol 23, 6.0 m; en fazla 3 m olabilir)"}`. `enlem`/`boylam` eksik ya da aralık dışında. |
 | `503` | Yol dosyası okunamıyor. |

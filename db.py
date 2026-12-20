@@ -72,6 +72,24 @@ def tablolari_olustur():
             "INSERT OR IGNORE INTO ayar (id, esik, tur_saatleri, toplama_eslesme_dk) VALUES (1, ?, ?, ?)",
             (BASLANGIC_ESIK, json.dumps(list(BASLANGIC_TUR_SAATLERI)), BASLANGIC_TOPLAMA_ESLESME_DK),
         )
+        # Kullanıcılar (silinmez, pasif yapılır) ve oturumlar (token özeti; token'ın kendisi saklanmaz).
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS kullanici (
+                kullanici_adi  TEXT PRIMARY KEY,
+                sifre_ozeti    TEXT NOT NULL,
+                rol            TEXT NOT NULL CHECK (rol IN ('yonetici', 'toplayici')),
+                aktif          INTEGER NOT NULL DEFAULT 1 CHECK (aktif IN (0, 1)),
+                olusturma      TEXT NOT NULL
+            )
+        """)
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS oturum (
+                token_ozeti    TEXT PRIMARY KEY,
+                kullanici_adi  TEXT NOT NULL REFERENCES kullanici(kullanici_adi),
+                olusturma      TEXT NOT NULL,
+                bitis          TEXT NOT NULL
+            )
+        """)
         # Prototipteki tek gerçek kutu.
         # Koordinat kesin (Oğuz onayladı): kampüs içinde, Yol 23 kenarında. Değişirse PUT /kutular/kutu1.
         con.execute("""
@@ -107,6 +125,71 @@ def ayarlari_guncelle(degisiklikler, guncelleyen):
             list(alanlar.values()),
         )
     return ayarlari_getir()
+
+
+def kullanici_getir(kullanici_adi):
+    with closing(baglanti()) as con:
+        satir = con.execute("SELECT * FROM kullanici WHERE kullanici_adi = ?", (kullanici_adi,)).fetchone()
+    return dict(satir) if satir else None
+
+
+def kullanicilari_getir():
+    with closing(baglanti()) as con:
+        satirlar = con.execute("SELECT * FROM kullanici ORDER BY rol DESC, kullanici_adi").fetchall()
+    return [dict(s) for s in satirlar]
+
+
+def kullanici_ekle(kullanici_adi, sifre_ozeti, rol, olusturma):
+    # Eklenirse True, aynı ad varsa False.
+    with closing(baglanti()) as con, con:
+        imlec = con.execute(
+            "INSERT OR IGNORE INTO kullanici (kullanici_adi, sifre_ozeti, rol, aktif, olusturma) VALUES (?, ?, ?, 1, ?)",
+            (kullanici_adi, sifre_ozeti, rol, olusturma),
+        )
+    return imlec.rowcount == 1
+
+
+def kullanici_guncelle(kullanici_adi, alanlar):
+    # alanlar: sifre_ozeti / rol / aktif
+    with closing(baglanti()) as con, con:
+        con.execute(
+            "UPDATE kullanici SET " + ", ".join(f"{k} = ?" for k in alanlar) + " WHERE kullanici_adi = ?",
+            [*alanlar.values(), kullanici_adi],
+        )
+
+
+def aktif_yonetici_sayisi():
+    with closing(baglanti()) as con:
+        return con.execute("SELECT COUNT(*) FROM kullanici WHERE rol = 'yonetici' AND aktif = 1").fetchone()[0]
+
+
+def oturum_ekle(token_ozeti, kullanici_adi, olusturma, bitis):
+    with closing(baglanti()) as con, con:
+        con.execute("INSERT INTO oturum (token_ozeti, kullanici_adi, olusturma, bitis) VALUES (?, ?, ?, ?)",
+                    (token_ozeti, kullanici_adi, olusturma, bitis))
+
+
+def oturum_getir(token_ozeti):
+    with closing(baglanti()) as con:
+        satir = con.execute("SELECT * FROM oturum WHERE token_ozeti = ?", (token_ozeti,)).fetchone()
+    return dict(satir) if satir else None
+
+
+def oturum_sil(token_ozeti):
+    with closing(baglanti()) as con, con:
+        con.execute("DELETE FROM oturum WHERE token_ozeti = ?", (token_ozeti,))
+
+
+def oturumlari_sil(kullanici_adi, haric_token_ozeti=None):
+    # Kullanıcının bütün oturumları (istenirse biri hariç).
+    with closing(baglanti()) as con, con:
+        con.execute("DELETE FROM oturum WHERE kullanici_adi = ? AND token_ozeti != ?",
+                    (kullanici_adi, haric_token_ozeti or ""))
+
+
+def suresi_dolan_oturumlari_sil(simdiki):
+    with closing(baglanti()) as con, con:
+        con.execute("DELETE FROM oturum WHERE bitis <= ?", (simdiki,))
 
 
 def kutu_var_mi(kutu_id):
