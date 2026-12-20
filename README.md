@@ -176,13 +176,21 @@ Gerekenler: [Railway CLI](https://docs.railway.com/guides/cli), `railway login`,
 
 | İş | Komut |
 |---|---|
-| Yeni sürüm yayınlama | `git push` (master'a her push otomatik yeniden dağıtır, birkaç saniye kesinti olur) |
+| Yeni sürüm yayınlama | Önce `git push`, sonra `railway redeploy --from-source --yes` (aşağıya bak) |
+| Dağıtım durumu | `railway deployment list` |
 | Loglar | `railway logs` |
 | Bellek/CPU | `railway metrics` |
 | Bulutta 14 günlük sanal veri üretme | `railway ssh -- python simulator.py gecmis` |
 | Yerelden buluta canlı simülatör | `python simulator.py canli --api https://api-production-c832bc00.up.railway.app --anahtar ANAHTAR` |
 | Yedekleri listeleme | `railway volume files --volume api-volume list yedek` |
 | Yedek indirme | `railway volume files --volume api-volume download yedek/atik-2026-12-20.db atik-yedek.db` |
+
+**Yeni sürüm yayınlama (elle):** Otomatik dağıtım **kapalı**. GitHub'a push yapmak buluttaki API'yi değiştirmez.
+1. Değişikliği commit'le ve `git push` yap.
+2. `railway redeploy --from-source --yes`: Railway, GitHub'daki master'ın **son commit'ini** alıp derler ve yayınlar. Birkaç saniye kesinti olur. Veri kalıcı diskte olduğu için silinmez.
+3. `railway deployment list` ile durumun `SUCCESS` olduğuna bak, sonra `/docs`'u aç.
+
+Kod yerel klasörden değil GitHub'dan alınır. Bu yüzden git'te olmayan dosyalar (`atik.db`, `api_anahtari.txt`, `yedek/`, `venv/`) buluta **gitmez**. Bunun için `railway up` **kullanma**: o komut yerel klasörü yükler.
 
 - `gecmis`, sunucunun içinde çalışır, çünkü geçmiş tarihli veriyi doğrudan veritabanına yazar. `POST /olcum` zaman kabul etmez. Sanal kutuların eski ölçümlerini silip yeniden üretir, gerçek kutuya (`kutu1`) dokunmaz.
 - Canlı simülatör bulutta sürekli **çalıştırılmaz**. Veri güncel olmalıysa (sunum, rapor) `gecmis` yeniden çalıştırılır.
@@ -192,7 +200,7 @@ Gerekenler: [Railway CLI](https://docs.railway.com/guides/cli), `railway login`,
 ### Sunumdan önce yapılacaklar
 
 1. **Birkaç saat önce:** Bulutta sanal veriyi yenile: `railway ssh -- python simulator.py gecmis`. Sonra `/kutular` ve `/rapor`'u kontrol et.
-2. **Sunum günü push yapma.** Her push yeniden dağıtım ve kısa bir kesinti demek. Son değişiklikleri bir gün önce yayınla ve dene.
+2. **Sunum günü yeni sürüm yayınlama** (`railway redeploy`). Her yayın kısa bir kesinti demek. Son değişiklikleri bir gün önce yayınla ve dene. Push yapmak buluttaki API'yi etkilemez.
 3. **Telefon hotspot'u ve ESP32:**
    - ESP32 sadece **2,4 GHz** Wi-Fi'a bağlanır. iPhone'da Kişisel Erişim Noktası → "Uyumluluğu En Üst Düzeye Çıkar" açık olmalı. Android'de hotspot bandı 2,4 GHz seçilmeli.
    - ESP32'deki ağ adı ve şifre hotspot'la aynı mı? Telefonun mobil verisi açık mı, kotası var mı?
