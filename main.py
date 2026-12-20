@@ -16,6 +16,8 @@ import calisma
 import yedek
 import kimlik
 import toplama
+from sim_sunucu import SimulatorHatasi, simulator
+from simulator import gecmis_uret
 from anahtar import anahtar_hazirla, esp32_basligi
 from kimlik import ROLLER, giris_gerekli, yonetici_gerekli
 from ayarlar import CORS_IZINLI, KUTU_TURLERI, SIFRE_MIN_UZUNLUK
@@ -93,6 +95,7 @@ async def lifespan(app: FastAPI):
     yield
     for gorev in gorevler:
         gorev.cancel()
+    simulator.durdur()
     calisma.bitir()
 
 
@@ -319,14 +322,57 @@ def kutular(pasif: bool = False):
 @app.post("/kutular/{kutu_id}/toplandi", status_code=201)
 def toplandi(kutu_id: str, kullanici: dict = Depends(giris_gerekli)):
     # Toplayıcı ya da yönetici. Basış kaydedilir; sensör düşüşüyle eşleşmesi sorgu anında hesaplanır.
-    kutu_kontrol(kutu_id, aktif_olmali=True)
+    kutu = kutu_kontrol(kutu_id, aktif_olmali=True)
     bildirim = toplama_bildirimi_ekle(kutu_id, kullanici["kullanici_adi"])
+    # Sanal kutu ve panelden simülasyon açık: kutu hemen boşaltılır (sensör düşüşü olarak kayda geçer).
+    bosaltti = not kutu["gercek"] and simulator.bosalt(kutu_id)
     pencere = ayarlari_getir()["toplama_eslesme_dk"]
     an = datetime.fromisoformat(bildirim["zaman"])
-    liste = toplama.toplamalari_getir(an - timedelta(minutes=2 * pencere), an, kutu_id, pencere).get(kutu_id, [])
+    liste = toplama.toplamalari_getir(an - timedelta(minutes=2 * pencere), simdi(), kutu_id, pencere).get(kutu_id, [])
     bu = next((t for t in liste if any(b["bildirim_id"] == bildirim["bildirim_id"] for b in t["butonlar"])), None)
-    return {**bildirim, "simulator_bosaltti": False,
+    return {**bildirim, "simulator_bosaltti": bosaltti,
             "toplama": {"zaman": bu["zaman"], "durum": bu["durum"]} if bu else None}
+
+
+class SimulatorBaslat(BaseModel):
+    hiz: float = Field(1, ge=1, le=120)
+    otomatik_tur: bool = True
+
+
+@app.get("/simulator", dependencies=YONETICI)
+def simulator_durumu():
+    return simulator.durum()
+
+
+@app.post("/simulator/baslat", dependencies=YONETICI)
+def simulator_baslat(giris: SimulatorBaslat | None = None):
+    # hiz > 1 sadece gösterim içindir (2 saat sonra kendiliğinden durur); sonra POST /simulator/gecmis.
+    giris = giris or SimulatorBaslat()
+    try:
+        return simulator.baslat(giris.hiz, giris.otomatik_tur)
+    except SimulatorHatasi as hata:
+        raise HTTPException(status_code=409, detail=str(hata))
+
+
+@app.post("/simulator/durdur", dependencies=YONETICI)
+def simulator_durdur():
+    simulator.durdur()
+    return simulator.durum()
+
+
+@app.post("/simulator/tur", dependencies=YONETICI)
+def simulator_tur():
+    try:
+        return {"toplanan": simulator.tur()}
+    except SimulatorHatasi as hata:
+        raise HTTPException(status_code=409, detail=str(hata))
+
+
+@app.post("/simulator/gecmis", dependencies=YONETICI)
+def simulator_gecmis():
+    # Sanal kutuların verisini silip son 14 günü yeniden üretir; canlı simülasyon açıksa önce durur.
+    durdurulan = simulator.durdur()
+    return {**gecmis_uret(yazdir=False), "durdurulan_canli": durdurulan}
 
 
 @app.get("/toplamalar", dependencies=YONETICI)

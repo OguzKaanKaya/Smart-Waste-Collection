@@ -128,7 +128,9 @@ def sanal_kutulari_kaydet():
     return [k for k in SANAL_KUTULAR if kutu_getir(k[0])["aktif"]]
 
 
-def gecmis_uret():
+def gecmis_uret(yazdir=True):
+    # Sanal kutuların ölçümlerini silip son GECMIS_GUN günü yeniden üretir. Sonuç sözlüğünü döner
+    # (API'deki POST /simulator/gecmis de bunu kullanır).
     aktif_kutular = sanal_kutulari_kaydet()
     pasifler = [k[0] for k in SANAL_KUTULAR if k not in aktif_kutular]
     silinen = sanal_olcumleri_sil()  # tekrar çalışınca veri çoğalmasın
@@ -160,11 +162,16 @@ def gecmis_uret():
                 toplama_sayisi += 1
 
     olcumleri_toplu_ekle(olcumler)
-    print(f"Silinen eski sanal ölçüm: {silinen}")
-    print(f"{len(aktif_kutular)} sanal kutu, {zaman_yazi(baslangic)} – {zaman_yazi(bitis)}")
-    if pasifler:
-        print(f"Pasif kutulara veri üretilmedi: {', '.join(pasifler)}")
-    print(f"Yazılan ölçüm: {len(olcumler)}, toplama: {toplama_sayisi}, taşma olayı: {tasma_sayisi}")
+    sonuc = {"silinen": silinen, "yazilan": len(olcumler), "toplama": toplama_sayisi, "tasma": tasma_sayisi,
+             "kutu_sayisi": len(aktif_kutular), "pasif_atlanan": pasifler,
+             "baslangic": zaman_yazi(baslangic), "bitis": zaman_yazi(bitis)}
+    if yazdir:
+        print(f"Silinen eski sanal ölçüm: {silinen}")
+        print(f"{len(aktif_kutular)} sanal kutu, {zaman_yazi(baslangic)} – {zaman_yazi(bitis)}")
+        if pasifler:
+            print(f"Pasif kutulara veri üretilmedi: {', '.join(pasifler)}")
+        print(f"Yazılan ölçüm: {len(olcumler)}, toplama: {toplama_sayisi}, taşma olayı: {tasma_sayisi}")
+    return sonuc
 
 
 def tur_gecti_mi(onceki, simdi, tur_saatleri):

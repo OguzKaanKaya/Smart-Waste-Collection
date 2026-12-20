@@ -255,16 +255,16 @@ Kod yerel klasörden değil GitHub'dan alınır. Bu yüzden git'te olmayan dosya
 
 ### Sunumdan önce yapılacaklar
 
-1. **Birkaç saat önce:** Bulutta sanal veriyi yenile: `railway ssh -- python simulator.py gecmis`. Sonra `/kutular` ve `/rapor`'u kontrol et.
+1. **Birkaç saat önce:** Bulutta sanal veriyi yenile: panelden `POST /simulator/gecmis` ya da `railway ssh -- python simulator.py gecmis`. Sonra `/kutular` ve `/rapor`'u kontrol et.
 2. **Sunum günü yeni sürüm yayınlama** (`railway redeploy`). Her yayın kısa bir kesinti demek. Son değişiklikleri bir gün önce yayınla ve dene. Push yapmak buluttaki API'yi etkilemez.
 3. **Telefon hotspot'u ve ESP32:**
    - ESP32 sadece **2,4 GHz** Wi-Fi'a bağlanır. iPhone'da Kişisel Erişim Noktası → "Uyumluluğu En Üst Düzeye Çıkar" açık olmalı. Android'de hotspot bandı 2,4 GHz seçilmeli.
    - ESP32'deki ağ adı ve şifre hotspot'la aynı mı? Telefonun mobil verisi açık mı, kotası var mı?
    - Sunumdan önce bir ölçüm gönderip `GET /kutular`'da `kutu1`'in güncellendiğini gör.
-4. **Sunum sırasında:** Kendi bilgisayarından buluta karşı hızlı simülatörü çalıştır:
+4. **Sunum sırasında:** Panelden (ya da `/docs`'tan) `POST /simulator/baslat` ile `{"hiz": 60}` başlat. Elle tur: `POST /simulator/tur`, durdurmak: `POST /simulator/durdur`. 2 saat sonra kendiliğinden durur. Bilgisayardan çalıştırmak istersen (ikisini birden değil):
    `python simulator.py canli --hiz 60 --api https://api-production-c832bc00.up.railway.app --anahtar ANAHTAR`
    - `t` + Enter ile elle tur. Turu sadece elle yapmak istersen sona `--otomatik-tur kapali` ekle.
-5. **Sunumdan sonra:** Hızlandırılmış veri analizleri bozar. Temizle: `railway ssh -- python simulator.py gecmis`
+5. **Sunumdan sonra:** Hızlandırılmış veri analizleri bozar. Temizle: panelden `POST /simulator/gecmis` ya da `railway ssh -- python simulator.py gecmis`
 
 ## Yeni uç noktalar: giriş, roller, toplama, ayarlar, simülatör (Aşama 9c, taslak)
 
@@ -276,7 +276,7 @@ Kod yerel klasörden değil GitHub'dan alınır. Bu yüzden git'te olmayan dosya
 | 2 | Giriş ve roller (`/giris`, `/ben`, `/kullanicilar`). **Uygulama anahtarı kaldırılır.** | **yayında** |
 | 3 | Kutu düzenleme, pasif yapma | **yayında** |
 | 4 | "Toplandı" butonu, `/toplamalar` | **yayında** |
-| 5 | Simülatör yönetimi (`/simulator`) | yapılacak |
+| 5 | Simülatör yönetimi (`/simulator`) | hazır (yerelde test edildi, yayın bekliyor) |
 
 ### Roller ve yetkiler
 
@@ -430,20 +430,27 @@ Authorization: Bearer ...
 
 | Uç nokta | Gövde | Cevap |
 |---|---|---|
-| `GET /simulator` | – | Durum (aşağıda) |
-| `POST /simulator/baslat` | `hiz` (1–120, varsayılan 1; sunum için 60), `otomatik_tur` (varsayılan true) | 200, durum. Zaten çalışıyorsa 409. |
+| `GET /simulator` | – | Durum (aşağıda). Toplayıcı 403, girişsiz 401 (bütün `/simulator` uç noktaları gibi). |
+| `POST /simulator/baslat` | İsteğe bağlı: `hiz` (1–120, varsayılan 1; sunum için 60), `otomatik_tur` (varsayılan true). Gövdesiz de olur. | 200, durum. Zaten çalışıyorsa 409, `hiz` aralık dışında 422. |
 | `POST /simulator/durdur` | – | 200, durum (çalışmıyorsa da 200) |
 | `POST /simulator/tur` | – | 200, `{"toplanan": [{"kutu_id","once","sonra"}]}`: eşik ve üstü sanal kutuları hemen boşaltır. Simülasyon çalışmıyorsa 409. |
-| `POST /simulator/gecmis` | – | 200, `{"silinen","yazilan","toplama","tasma","durdurulan_canli"}`: sanal kutuların verisini silip son 14 günü yeniden üretir. Gerçek kutuya dokunmaz. Canlı simülasyon açıksa önce durdurulur. Birkaç saniye sürebilir. |
+| `POST /simulator/gecmis` | – | 200, `{"silinen","yazilan","toplama","tasma","kutu_sayisi","pasif_atlanan","baslangic","bitis","durdurulan_canli"}`: sanal kutuların verisini silip son 14 günü yeniden üretir. Gerçek kutuya dokunmaz. Canlı simülasyon açıksa önce durdurulur. Birkaç saniye sürebilir. |
 
 Durum:
 
 ```json
 {"calisiyor": true, "hiz": 60, "otomatik_tur": true, "aralik_sn": 5,
- "baslangic": "2026-12-28T14:00:00", "sim_saati": "2026-12-29T02:00:00", "otomatik_durma": "2026-12-28T16:00:00"}
+ "baslangic": "2026-12-28T14:00:00", "sim_saati": "2026-12-29T02:00:00", "otomatik_durma": "2026-12-28T16:00:00",
+ "kutular": {"kutu2": 33.1, "kutu3": 67.6, "...": "..."}}
 ```
 
-- Simülasyon API'nin içinde çalışır, kimsenin bilgisayarı açık kalmak zorunda değil. API yeniden başlarsa durur.
+Çalışmıyorken `calisiyor: false`, diğer alanlar `null`, `kutular` boş. `kutular`: simülasyondaki sanal kutuların anlık dolulukları. `aralik_sn`: ölçüm yazma aralığı (hız 1'de 60 sn, hızlıda 5 sn). `otomatik_durma`: hız 1'de `null`.
+
+- Simülasyon API'nin içinde çalışır, kimsenin bilgisayarı açık kalmak zorunda değil. API yeniden başlarsa (yeni sürüm yayını dahil) durur.
+- Sadece **aktif sanal kutular** dolar. Gerçek kutuya (`kutu1`) hiç yazmaz. Çalışırken pasif yapılan kutu bırakılır, geri açılan ya da yeni eklenen sanal kutu bir sonraki adımda katılır.
+- Otomatik turlar ayarlardaki tur saatlerinde simülasyon saatine göre yapılır; eşik de ayarlardan okunur.
+- Çalışırken sanal kutuya "toplandı" basılırsa kutu hemen boşaltılır (`simulator_bosaltti: true`). Kutu en az 50 puan doluysa (sensör düşüşü sayılır) toplama `dogrulandi` olur.
+- Panelden simülasyon açıkken bilgisayardan `simulator.py canli` **çalıştırma**: ikisi aynı kutulara yazar.
 - `hiz` 1'den büyükse (gösterim) 2 saat sonra kendiliğinden durur (`otomatik_durma`). `hiz: 1` durdurulana kadar çalışır.
 - Hızlı simülasyon verisi analizleri bozar. **Gösterimden sonra `POST /simulator/gecmis`** ile veriyi yenile.
 
@@ -1161,7 +1168,7 @@ Yol dosyası okunamazsa hata dönmez: turlar kuş uçuşu ile hesaplanır ve `tu
 
 ## Simülatör (sanal kutular)
 
-`kutu2`–`kutu10` sanal kutulardır (`gercek = 0`), verileri simülasyondur. Simülatör bir kutu veritabanında yoksa onu `simulator.py`'deki koordinatıyla ekler. Var olan kutunun konumuna dokunmaz, yani `PUT /kutular/{kutu_id}` ile yapılan değişiklik korunur.
+`kutu2`–`kutu10` sanal kutulardır (`gercek = 0`), verileri simülasyondur. Simülasyon panelden de yönetilebilir (yönetici): bkz. [Simülatör yönetimi](#simülatör-yönetimi-yönetici). Aşağıdaki komut satırı yolu da çalışmaya devam eder. Simülatör bir kutu veritabanında yoksa onu `simulator.py`'deki koordinatıyla ekler. Var olan kutunun konumuna dokunmaz, yani `PUT /kutular/{kutu_id}` ile yapılan değişiklik korunur.
 
 **Geçmiş veri** (son 14 günün saatlik verisi, veritabanına doğrudan yazılır):
 
