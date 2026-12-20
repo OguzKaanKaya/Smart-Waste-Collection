@@ -6,7 +6,7 @@
 
 Bu bölüm web ve mobil paneli yapan arkadaşlar için. API'yi kendi bilgisayarında çalıştırıp sahte veriyle panel geliştirebilirsin. Komutlar proje klasöründe çalıştırılır.
 
-**Gerekenler:** Git ve Python 3.11 veya üstü (biz 3.13 kullanıyoruz). Bilgisayarın saat dilimi **İstanbul** olmalı. Zamanlar yerel saatle yazılıyor; saat dilimi farklıysa tur saatleri ve analizler kayar.
+**Gerekenler:** Git ve Python 3.11 veya üstü (biz 3.13 kullanıyoruz). Zamanlar bilgisayarın saat diliminden bağımsız olarak İstanbul saatiyle yazılır.
 
 ### 1. Repoyu indir
 
@@ -143,13 +143,72 @@ Telefondan denemek için tarayıcıda `http://<IP>:8000/docs` adresini aç. Sayf
 - Kampüs ve kafe Wi-Fi'ları cihazların birbirini görmesini engelleyebilir (istemci izolasyonu). O zaman telefonun hotspot'una bağlan.
 - IP adresi ağ değişince değişir. Her seferinde tekrar bak.
 
+## Bulut (Railway)
+
+API bulutta sürekli açık. Herkes aynı canlı veriyi her yerden görür.
+
+**Adres:** https://api-production-c832bc00.up.railway.app
+**Deneme sayfası:** https://api-production-c832bc00.up.railway.app/docs
+
+- Railway Hobby planı. Bölge EU West (Amsterdam), tek kopya, uyku modu kapalı.
+- Veritabanı kalıcı diskte (`/data/atik.db`). Yeniden başlatma ve yeni dağıtım veriyi silmez.
+- Bütün zamanlar İstanbul saatiyle yazılır. Bu, kodda sabit (`ayarlar.SAAT_DILIMI`), sunucunun saat dilimine bağlı değil.
+- **Bulutun API anahtarı yerel anahtardan farklı.** Railway panelinde servis → Variables → `ATIK_API_ANAHTARI`. Anahtarı sadece ihtiyacı olana (ESP32 ekibi, simülatörü çalıştıracak kişi) özelden ilet.
+- `GET` istekleri anahtarsız çalışır. Panel sadece veri okuyorsa anahtara gerek yok.
+
+### ESP32'den gönderme
+
+```
+POST https://api-production-c832bc00.up.railway.app/olcum
+Content-Type: application/json
+X-API-Key: ANAHTAR
+
+{"kutu_id": "kutu1", "doluluk": 45.5}
+```
+
+- Bağlantı HTTPS (`WiFiClientSecure` + `HTTPClient`). Sertifika Let's Encrypt'ten. ESP32 koduna **ISRG Root X1** kök sertifikası gömülür (`setCACert`), 2035'e kadar geçerli.
+- `setInsecure()` (sertifika kontrolü yok) sadece ilk denemede kullanılır.
+- Bağlantı yolu: ESP32 → Wi-Fi → telefonun hotspot'u → 4G/5G → bulut.
+
+### Yönetim (Railway CLI, proje sahibi)
+
+Gerekenler: [Railway CLI](https://docs.railway.com/guides/cli), `railway login`, proje klasöründe bir kez `railway link` (proje `p13-atik`, servis `api`). Sunucuya bağlanan komutlar (`railway ssh`, `railway volume files`) için Railway'e eklenmiş bir SSH anahtarı gerekir: `ssh-keygen -t ed25519`, sonra `railway ssh keys add`.
+
+| İş | Komut |
+|---|---|
+| Yeni sürüm yayınlama | `git push` (master'a her push otomatik yeniden dağıtır, birkaç saniye kesinti olur) |
+| Loglar | `railway logs` |
+| Bellek/CPU | `railway metrics` |
+| Bulutta 14 günlük sanal veri üretme | `railway ssh -- python simulator.py gecmis` |
+| Yerelden buluta canlı simülatör | `python simulator.py canli --api https://api-production-c832bc00.up.railway.app --anahtar ANAHTAR` |
+| Yedekleri listeleme | `railway volume files --volume api-volume list yedek` |
+| Yedek indirme | `railway volume files --volume api-volume download yedek/atik-2026-12-20.db atik-yedek.db` |
+
+- `gecmis`, sunucunun içinde çalışır, çünkü geçmiş tarihli veriyi doğrudan veritabanına yazar. `POST /olcum` zaman kabul etmez. Sanal kutuların eski ölçümlerini silip yeniden üretir, gerçek kutuya (`kutu1`) dokunmaz.
+- Canlı simülatör bulutta sürekli **çalıştırılmaz**. Veri güncel olmalıysa (sunum, rapor) `gecmis` yeniden çalıştırılır.
+- **Yedek:** API her gün 03:00'ten (İstanbul) sonra veritabanının bir kopyasını `/data/yedek/atik-YYYY-MM-DD.db` dosyasına yazar. Son 7 kopya tutulur. Yedekler aynı diskte durur. Önemli günlerden önce birini bilgisayarına indir.
+- Windows'ta Git Bash kullanıyorsan `/data` gibi yollar içeren Railway komutlarından önce `export MSYS_NO_PATHCONV=1` yaz. Yoksa Git Bash yolu Windows yoluna çevirir. PowerShell'de sorun yok.
+
+### Sunumdan önce yapılacaklar
+
+1. **Birkaç saat önce:** Bulutta sanal veriyi yenile: `railway ssh -- python simulator.py gecmis`. Sonra `/kutular` ve `/rapor`'u kontrol et.
+2. **Sunum günü push yapma.** Her push yeniden dağıtım ve kısa bir kesinti demek. Son değişiklikleri bir gün önce yayınla ve dene.
+3. **Telefon hotspot'u ve ESP32:**
+   - ESP32 sadece **2,4 GHz** Wi-Fi'a bağlanır. iPhone'da Kişisel Erişim Noktası → "Uyumluluğu En Üst Düzeye Çıkar" açık olmalı. Android'de hotspot bandı 2,4 GHz seçilmeli.
+   - ESP32'deki ağ adı ve şifre hotspot'la aynı mı? Telefonun mobil verisi açık mı, kotası var mı?
+   - Sunumdan önce bir ölçüm gönderip `GET /kutular`'da `kutu1`'in güncellendiğini gör.
+4. **Sunum sırasında:** Kendi bilgisayarından buluta karşı hızlı simülatörü çalıştır:
+   `python simulator.py canli --hiz 60 --api https://api-production-c832bc00.up.railway.app --anahtar ANAHTAR`
+   - `t` + Enter ile elle tur. Turu sadece elle yapmak istersen sona `--otomatik-tur kapali` ekle.
+5. **Sunumdan sonra:** Hızlandırılmış veri analizleri bozar. Temizle: `railway ssh -- python simulator.py gecmis`
+
 ## API Referansı
 
 Bu bölüm web/mobil paneli yapanlar için. Örnek cevaplar 6 Aralık 2026'da veritabanındaki gerçek veriden alındı. Sayılar ve tarihler zamanla değişir, ama alanlar ve yapı aynı kalır.
 
 ### Giriş
 
-**Adres:** Örneklerde `http://127.0.0.1:8000` kullanıldı. Başka bir cihazdan bağlanıyorsan `127.0.0.1` yerine API'nin çalıştığı bilgisayarın IP adresini yaz (bkz. [Telefondan ve emülatörden bağlanma](#6-telefondan-ve-emülatörden-bağlanma)). CORS açık.
+**Adres:** Bulutta `https://api-production-c832bc00.up.railway.app` (bkz. [Bulut](#bulut-railway)). Örneklerde `http://127.0.0.1:8000` kullanıldı. Başka bir cihazdan bağlanıyorsan `127.0.0.1` yerine API'nin çalıştığı bilgisayarın IP adresini yaz (bkz. [Telefondan ve emülatörden bağlanma](#6-telefondan-ve-emülatörden-bağlanma)). CORS açık.
 
 **API anahtarı:** `POST` ve `PUT` istekleri `X-API-Key` başlığında anahtar ister, `GET`'ler açıktır (bkz. [API anahtarı](#5-api-anahtarı)).
 
@@ -187,10 +246,10 @@ Koordinatlar ondalık derecedir: `enlem` 40.95 civarında, `boylam` 29.39 civar�
 GeoJSON standardı `[boylam, enlem]` sırasını kullanır; dosyalar geojson.io ile düzenlenebilsin diye o sıra korunur. API'nin kendi çizgileri ise Leaflet gibi harita kütüphanelerinin beklediği `[enlem, boylam]` sırasıyla döner. Harita kütüphanesine GeoJSON veriyorsan GeoJSON katmanı olarak ver (sırayı kütüphane çözer). Çizgi veriyorsan `[enlem, boylam]` listesini doğrudan kullanabilirsin. İkisini karıştırırsan noktalar haritada yanlış yere (Suudi Arabistan civarına) düşer.
 
 **Zaman:**
-- Format: `YYYY-MM-DDTHH:MM:SS`, örneğin `2026-12-06T18:00:00`. Yerel saat, saat dilimi bilgisi yok.
+- Format: `YYYY-MM-DDTHH:MM:SS`, örneğin `2026-12-06T18:00:00`. İstanbul saati (`Europe/Istanbul`), saat dilimi bilgisi yok. API nerede çalışırsa çalışsın aynı.
 - Ölçümün zamanını **sunucu** yazar. Ölçüm gönderirken zaman gönderilmez, gönderilirse yok sayılır.
 - Tarih parametrelerinde sadece tarih (`2026-12-06`) de verilebilir, o günün 00:00'ı olarak alınır.
-- Saat dilimli bir tarih verilirse (örneğin sonu `Z` ile biten), yerel saate çevrilir.
+- Saat dilimli bir tarih verilirse (örneğin sonu `Z` ile biten), İstanbul saatine çevrilir.
 
 **Dolum hızı:** Bir kutunun saatte kaç yüzde puan dolduğunu gösterir (birim: puan/saat). Art arda gelen iki ölçüm arasındaki artıştan hesaplanır. Şu durumlar hesaba **katılmaz**:
 - **Toplama düşüşleri:** Doluluk iki ölçüm arasında en az 50 puan düştüyse bu bir toplamadır, dolum sayılmaz.
@@ -795,7 +854,7 @@ python simulator.py gecmis
 
 Her çalıştırmada sanal kutuların eski ölçümleri silinip yeniden üretilir. Gerçek kutunun (`kutu1`) verisine dokunulmaz.
 
-**Canlı mod** (API açıkken, ESP32 gibi `POST /olcum` ile gönderir, zamanı sunucu yazar):
+**Canlı mod** (API açıkken, ESP32 gibi `POST /olcum` ile gönderir, zamanı sunucu yazar). Her şeyi API üzerinden yapar: veritabanında olmayan sanal kutuyu `POST /kutular` ile ekler. Bu yüzden `--api` ile buluttaki API'ye karşı da çalışır:
 
 ```
 python simulator.py canli

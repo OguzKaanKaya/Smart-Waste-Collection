@@ -117,11 +117,20 @@ Ayrıntılar README'de (API Referansı, kurulum, simülatör) ve commit mesajlar
 - Harita/Leaflet sayfası (`rota_goster.py`) Oğuz istemedi, geri alındı (yerelde `yedek-550cd61` dalı). Tekrar ekleme.
 - Oğuz kendi API'sini 8000 portunda `uvicorn main:app --reload` ile çalıştırıyor. Testler geçici kopyada veya başka portta yapılmalı, gerçek `atik.db`'ye dokunulmamalı.
 - Aşama 10 için: kısa aralıklı ölçümlerde sensör gürültüsü dolum hızını şişirebilir (9 sn arayla %45,5 → %46 = 200 puan/saat). ESP32 bağlanınca kontrol edilmeli. Mesafe (cm) → yüzde dönüşümünü ESP32 yapacak.
-- Bulut için: `simulator.py` `canli` modunda kutuları **yerel** DB'ye ekliyor (`sanal_kutulari_kaydet`), `gecmis` modu da DB'ye doğrudan yazıyor. API buluttayken bunlar buluttaki DB'yi etkilemez; taşırken ele alınmalı.
+- Simülatör: `canli` kutuları API ile ekler (buluta karşı çalışır); `gecmis` DB'ye doğrudan yazar, bulutta `railway ssh` ile çalıştırılır.
 
-**Sıradaki iş:** 9b – API'yi **Railway Hobby**'ye taşıma (Oğuz seçti; plan onayı bekleniyor) → Aşama 10 (ESP32 → telefon hotspot'u → 4G/5G → bulut).
+**9b tamamlandı (Railway Hobby).** **Sıradaki iş:** Aşama 10 (ESP32 → telefon hotspot'u → 4G/5G → bulut). **Sunum: 28 Aralık 2026.**
 - Railway kuralları (Oğuz): SQLite kalıcı diskte (volume), API anahtarı Railway ortam değişkeninde (repoda değil), serverless/uyku modu **kapalı**, Railway'in ücretli AI asistanı (Agent) **kullanılmayacak**. Kurulum CLI ile (Oğuz `railway login` yaptı). Harcama limitini Oğuz ayarladı.
 - Onaylanan kod işleri: saat dilimi kodda `Europe/Istanbul`, simülatörün bulut veritabanına yazabilmesi, günlük yedek.
+- 9b durumu (2026-12-20):
+  - Kod (`b155124`): `zaman.py` (İstanbul saati), `ATIK_DB_YOLU`, `yedek.py` (03:00'ten sonra günlük, son 7), simülatör `canli` kutuları API ile ekler, `railway.json`. Yerelde test edildi.
+  - Railway: proje `p13-atik`, servis `api` (GitHub master'a bağlı: **her push yeniden dağıtır, birkaç saniye kesinti**), bölge EU West (Amsterdam), 1 kopya, uyku kapalı. Disk `api-volume` → `/data`. Değişkenler: `ATIK_DB_YOLU=/data/atik.db`, `TZ=Europe/Istanbul`, `ATIK_API_ANAHTARI` (rastgele, sadece Railway'de).
+  - Adres: https://api-production-c832bc00.up.railway.app. Sertifika Let's Encrypt, zincir ISRG Root X1'e çıkıyor (ESP32'ye X1 gömülecek).
+  - Bulut testleri geçti: HTTPS GET'ler, 401/201, ölçüm zamanı İstanbul saati, restart sonrası veri kalıyor, yedek `/data/yedek`'te, yerelden `canli` buluta 9 kutuyu ekledi. Bellek ~64 MB (en çok 207 MB).
+  - Oğuz SSH anahtarı ekledi. Bulutta `gecmis` çalıştırıldı (28 tur, 25 dolu, verimlilik %44,9). `kutu1`'e testte yazılan ölçüm silindi (`kutu1` "veri yok"). Sunucu UTC'deyken `simdi()` İstanbul saati veriyor. Yedek listeleme/indirme çalışıyor (`railway volume files --volume api-volume ...`).
+  - Canlı simülatör bulutta sürekli çalıştırılmaz (Oğuz'un kararı); veri güncel olmalıysa bulutta `gecmis` yeniden çalıştırılır. README'de "Bulut" bölümü ve "Sunumdan önce yapılacaklar" listesi var.
+  - Git Bash'te Railway komutlarında `/data` gibi yollar için `MSYS_NO_PATHCONV=1` gerekli (yoksa `C:/Program Files/Git/data` olur).
+  - `railway.json` (Config as Code) eskidi, 2027-01-01'e kadar çalışıyor. Sunum 28 Aralık 2026 olduğu için şimdilik taşınmadı; **sunumdan sonra gerekirse** `railway config migrate --lang py` ile taşınacak (değişkenler `unmanaged`, anahtar dosyaya girmemeli).
 
 ## 8. Benimle çalışma tercihlerim
 - Türkçe, samimi konuş. Cevaplar kısa-orta uzunlukta olsun, çok uzun olmasın (ayrıntı istersem söylerim).
