@@ -104,7 +104,7 @@ Ayrıntılar README'de (API Referansı, kurulum, simülatör) ve commit mesajlar
 - **8:** `rapor.py` (`GET /rapor`), `calisma.py` (çalışma süresi kaydı).
 - **9:** CORS (`CORS_IZINLI = ["*"]`), API anahtarı (`anahtar.py`): POST/PUT `X-API-Key` ister (401), GET açık. Anahtar `ATIK_API_ANAHTARI` ortam değişkeninde ya da `api_anahtari.txt`'de (git'te yok; yoksa API ilk açılışta oluşturur, her istekte yeniden okunur). Simülatör `--anahtar` alır, yoksa aynı yerden okur, 401'de durur. README'ye Windows/Mac kurulum, ağdan erişim, telefon/Android emülatörü bölümü eklendi.
   - Testler (geçici kopyada, IP üzerinden): anahtarsız/yanlış/doğru, 4 yazma uç noktası, GET'ler açık, anahtar dosyası yokken 503, yeniden başlatmadan anahtar değişimi, ortam değişkeni önceliği, CORS preflight (`x-api-key` başlığı izinli) ve 401 cevabında CORS başlığı, `/docs`'ta Authorize, simülatör doğru/yanlış/eksik anahtar.
-  - **Henüz denenmedi:** gerçekten başka bir cihazdan (telefon) bağlantı. Oğuz'un bilgisayarının ağ profili Public; güvenlik duvarı kuralını (README'de) Oğuz yönetici olarak çalıştıracak.
+  - Oğuz telefondan test etti: güvenlik duvarı kuralından sonra `/docs` açılıyor. **Aşama 9 tamam.**
 
 **Raporda kullanılacak sonuçlar (14 günlük simülasyon, 2026-12-07):**
 - 28 tur (26 dolu, 2 boş). **Ortalama süre verimliliği %45,6** (hedef ≥%30 geçildi). Optimize 36,0 km, tüm kutular 71,4 km, numara sırası 164,8 km.
@@ -119,7 +119,9 @@ Ayrıntılar README'de (API Referansı, kurulum, simülatör) ve commit mesajlar
 - Aşama 10 için: kısa aralıklı ölçümlerde sensör gürültüsü dolum hızını şişirebilir (9 sn arayla %45,5 → %46 = 200 puan/saat). ESP32 bağlanınca kontrol edilmeli. Mesafe (cm) → yüzde dönüşümünü ESP32 yapacak.
 - Bulut için: `simulator.py` `canli` modunda kutuları **yerel** DB'ye ekliyor (`sanal_kutulari_kaydet`), `gecmis` modu da DB'ye doğrudan yazıyor. API buluttayken bunlar buluttaki DB'yi etkilemez; taşırken ele alınmalı.
 
-**Sıradaki iş:** Bulut araştırması (kurulum yok, Oğuz onay verecek) → API'yi buluta taşıma → Aşama 10 (ESP32 → telefon hotspot'u → 4G/5G → bulut).
+**Sıradaki iş:** 9b – API'yi **Railway Hobby**'ye taşıma (Oğuz seçti; plan onayı bekleniyor) → Aşama 10 (ESP32 → telefon hotspot'u → 4G/5G → bulut).
+- Railway kuralları (Oğuz): SQLite kalıcı diskte (volume), API anahtarı Railway ortam değişkeninde (repoda değil), serverless/uyku modu **kapalı**, Railway'in ücretli AI asistanı (Agent) **kullanılmayacak**. Kurulum CLI ile (Oğuz `railway login` yaptı). Harcama limitini Oğuz ayarladı.
+- Onaylanan kod işleri: saat dilimi kodda `Europe/Istanbul`, simülatörün bulut veritabanına yazabilmesi, günlük yedek.
 
 ## 8. Benimle çalışma tercihlerim
 - Türkçe, samimi konuş. Cevaplar kısa-orta uzunlukta olsun, çok uzun olmasın (ayrıntı istersem söylerim).
