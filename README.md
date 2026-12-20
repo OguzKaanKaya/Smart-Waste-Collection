@@ -274,7 +274,7 @@ Kod yerel klasörden değil GitHub'dan alınır. Bu yüzden git'te olmayan dosya
 |---|---|---|
 | 1 | Ayarlar (`/ayarlar`) | **yayında** |
 | 2 | Giriş ve roller (`/giris`, `/ben`, `/kullanicilar`). **Uygulama anahtarı kaldırılır.** | **yayında** |
-| 3 | Kutu düzenleme, pasif yapma | hazır (yerelde test edildi, yayın bekliyor) |
+| 3 | Kutu düzenleme, pasif yapma | **yayında** |
 | 4 | "Toplandı" butonu, `/toplamalar` | yapılacak |
 | 5 | Simülatör yönetimi (`/simulator`) | yapılacak |
 
