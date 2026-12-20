@@ -46,6 +46,7 @@ from zaman import simdi as zaman_simdi
 from db import (
     ayarlari_getir,
     kutu_ekle,
+    kutu_getir,
     olcumleri_toplu_ekle,
     sanal_olcumleri_sil,
     tablolari_olustur,
@@ -119,14 +120,17 @@ def bosaltilmis_doluluk():
 
 
 def sanal_kutulari_kaydet():
+    # Eksik sanal kutuları ekler; aktif olanları döner (pasif kutuya veri üretilmez).
     tablolari_olustur()
     for kutu_id, enlem, boylam, _ in SANAL_KUTULAR:
         numara = kutu_id.removeprefix("kutu")
         kutu_ekle(kutu_id, f"Sanal Kutu {numara}", "genel", enlem, boylam, 0)  # varsa dokunulmaz
+    return [k for k in SANAL_KUTULAR if kutu_getir(k[0])["aktif"]]
 
 
 def gecmis_uret():
-    sanal_kutulari_kaydet()
+    aktif_kutular = sanal_kutulari_kaydet()
+    pasifler = [k[0] for k in SANAL_KUTULAR if k not in aktif_kutular]
     silinen = sanal_olcumleri_sil()  # tekrar çalışınca veri çoğalmasın
 
     ayar = ayarlari_getir()
@@ -138,7 +142,7 @@ def gecmis_uret():
     olcumler = []
     toplama_sayisi = 0
     tasma_sayisi = 0
-    for kutu_id, _, _, hiz in SANAL_KUTULAR:
+    for kutu_id, _, _, hiz in aktif_kutular:
         doluluk = random.uniform(0, 40)
         an = baslangic
         olcumler.append((kutu_id, round(doluluk, 1), zaman_yazi(an)))
@@ -157,7 +161,9 @@ def gecmis_uret():
 
     olcumleri_toplu_ekle(olcumler)
     print(f"Silinen eski sanal ölçüm: {silinen}")
-    print(f"{len(SANAL_KUTULAR)} sanal kutu, {zaman_yazi(baslangic)} – {zaman_yazi(bitis)}")
+    print(f"{len(aktif_kutular)} sanal kutu, {zaman_yazi(baslangic)} – {zaman_yazi(bitis)}")
+    if pasifler:
+        print(f"Pasif kutulara veri üretilmedi: {', '.join(pasifler)}")
     print(f"Yazılan ölçüm: {len(olcumler)}, toplama: {toplama_sayisi}, taşma olayı: {tasma_sayisi}")
 
 
@@ -190,12 +196,16 @@ def api_istek(api, yol, govde=None, anahtar=None):
 
 def olcum_gonder(api, anahtar, kutu_id, doluluk):
     # ESP32 gibi: sadece kutu_id ve doluluk gönderilir (anahtar başlıkta), zamanı sunucu yazar.
+    # Gönderildiyse True, geçici hatada False, kutu pasifse None.
     try:
         api_istek(api, "/olcum", {"kutu_id": kutu_id, "doluluk": round(doluluk, 1)}, anahtar)
         return True
     except urllib.error.HTTPError as hata:
         if hata.code == 401:
             raise AnahtarHatasi from hata
+        if hata.code == 409:  # kutu bu arada pasif yapıldı: bundan sonra atlanır
+            print(f"  ! {kutu_id} pasif yapılmış, artık atlanıyor.")
+            return None
         print(f"  ! {kutu_id} gönderilemedi (HTTP {hata.code}); sonraki adımda tekrar denenecek.")
         return False
     except (urllib.error.URLError, OSError) as hata:
@@ -223,10 +233,12 @@ def toplama_turu(api, anahtar, doluluklar, etiket, tur_tipi, esik):
     # (Dolu ölçüm, turdan hemen önceki adımda zaten gönderilmiştir; böylece düşüş kayda geçer.
     # Aynı saniyeye düşerse "son ölçüm" eşitlikte büyük id'ye baktığı için boşaltılmış değer olur.)
     toplanan = 0
-    for kutu_id, d in doluluklar.items():
+    for kutu_id, d in list(doluluklar.items()):
         if d >= esik:
             yeni = bosaltilmis_doluluk()
-            olcum_gonder(api, anahtar, kutu_id, yeni)
+            if olcum_gonder(api, anahtar, kutu_id, yeni) is None:
+                del doluluklar[kutu_id]
+                continue
             print(f"{etiket} TOPLAMA ({tur_tipi}): {kutu_id} %{d:.0f} → %{yeni:.0f}")
             doluluklar[kutu_id] = yeni
             toplanan += 1
@@ -261,15 +273,20 @@ def canli(aralik, hiz, api, anahtar, otomatik_tur=True):
     if not anahtar:
         sys.exit(f"API anahtarı yok. --anahtar ile ver ya da API'yi bir kez başlat ({ESP32_ANAHTARI_DOSYASI} oluşur).")
     try:
-        son = {k["kutu_id"]: k["doluluk"] for k in api_istek(api, "/kutular")}
+        hepsi = api_istek(api, "/kutular?pasif=true")
     except (urllib.error.URLError, OSError) as hata:
         sys.exit(f"API'ye ulaşılamadı ({api}): {hata}\nÖnce API'yi başlat: uvicorn main:app")
+    son = {k["kutu_id"]: k["doluluk"] for k in hepsi}
+    pasif = {k["kutu_id"] for k in hepsi if k.get("aktif") is False}
     eksik = eksik_sanal_kutular(son)
     if eksik:
         sys.exit(f"Bu sanal kutular API'de yok: {', '.join(eksik)}. Önce 'gecmis' çalıştır, kutuları o oluşturur\n"
                  "(yerelde: python simulator.py gecmis, bulutta: railway ssh -- python simulator.py gecmis).")
+    kutular = [k for k in SANAL_KUTULAR if k[0] not in pasif]
+    if pasif & {k[0] for k in SANAL_KUTULAR}:
+        print("Pasif kutular atlanıyor: " + ", ".join(k[0] for k in SANAL_KUTULAR if k[0] in pasif))
     doluluklar = {}
-    for kutu_id, _, _, _ in SANAL_KUTULAR:
+    for kutu_id, _, _, _ in kutular:
         d = son.get(kutu_id)
         doluluklar[kutu_id] = d if d is not None else random.uniform(0, 40)
 
@@ -302,10 +319,14 @@ def canli(aralik, hiz, api, anahtar, otomatik_tur=True):
                 etiket = zaman_yazi(simdi)
 
             # Önce dolum ve dolu ölçümlerin gönderimi
-            for kutu_id, _, _, temel_hiz in SANAL_KUTULAR:
+            for kutu_id, _, _, temel_hiz in kutular:
+                if kutu_id not in doluluklar:
+                    continue
                 d = min(TASMA, doluluklar[kutu_id] + donem_dolumu(temel_hiz, onceki_sim, simdi_sim))
-                olcum_gonder(api, anahtar, kutu_id, d)
-                doluluklar[kutu_id] = d
+                if olcum_gonder(api, anahtar, kutu_id, d) is None:
+                    del doluluklar[kutu_id]
+                else:
+                    doluluklar[kutu_id] = d
             print(f"{etiket} " + " ".join(f"{k}:{v:.0f}" for k, v in doluluklar.items()))
 
             # Sonra tur (elle istenmişse ya da sim saatinde tur saati geçildiyse; ikisi birden ise tek tur).

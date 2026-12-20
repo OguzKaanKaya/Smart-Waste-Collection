@@ -33,6 +33,12 @@ def tablolari_olustur():
                 gercek  INTEGER NOT NULL CHECK (gercek IN (0, 1))
             )
         """)
+        # 9c-3: kutular silinmez, pasif yapılır. Eski veritabanlarına sütunlar eklenir.
+        sutunlar = {s[1] for s in con.execute("PRAGMA table_info(kutu)")}
+        if "aktif" not in sutunlar:
+            con.execute("ALTER TABLE kutu ADD COLUMN aktif INTEGER NOT NULL DEFAULT 1")
+        if "pasif_zamani" not in sutunlar:
+            con.execute("ALTER TABLE kutu ADD COLUMN pasif_zamani TEXT")
         con.execute("""
             CREATE TABLE IF NOT EXISTS olcum (
                 id       INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -198,14 +204,15 @@ def kutu_var_mi(kutu_id):
     return satir is not None
 
 
-def kutulari_son_olcumle_getir():
+def kutulari_son_olcumle_getir(pasif_dahil=False):
     # Her kutu, en son ölçümüyle birlikte gelir. Ölçümü olmayan kutuda doluluk ve zaman None olur.
+    # Varsayılan: sadece aktif kutular (pasif_dahil=True: hepsi).
     # "En son" önce zamana göre belirlenir, zaman eşitse id'ye bakılır.
     # Sebep: simülatör geçmiş tarihli veri yazabilir, bu durumda id sırası zaman sırasıyla aynı olmaz.
     # zaman ISO formatında (YYYY-MM-DDTHH:MM:SS) tutulduğu için metin sıralaması zaman sıralamasıyla aynıdır.
     with closing(baglanti()) as con:
         satirlar = con.execute("""
-            SELECT k.kutu_id, k.ad, k.tur, k.enlem, k.boylam, k.gercek,
+            SELECT k.kutu_id, k.ad, k.tur, k.enlem, k.boylam, k.gercek, k.aktif, k.pasif_zamani,
                    o.doluluk, o.zaman
             FROM kutu k
             LEFT JOIN (
@@ -215,10 +222,11 @@ def kutulari_son_olcumle_getir():
                        ) AS sira
                 FROM olcum
             ) o ON o.kutu_id = k.kutu_id AND o.sira = 1
+            WHERE k.aktif = 1 OR ?
             -- Önce uzunluk, sonra metin: kutu1, kutu2, ..., kutu10 (numara sırası).
             ORDER BY LENGTH(k.kutu_id), k.kutu_id
-        """).fetchall()
-    return [dict(s) for s in satirlar]
+        """, (int(pasif_dahil),)).fetchall()
+    return [_kutu_sozlugu(s) for s in satirlar]
 
 
 def olcumleri_getir(baslangic, bitis=None, kutu_id=None):
@@ -242,9 +250,15 @@ def kutu_getir(kutu_id):
     # Kutunun bilgileri (ölçümsüz); yoksa None.
     with closing(baglanti()) as con:
         satir = con.execute(
-            "SELECT kutu_id, ad, tur, enlem, boylam, gercek FROM kutu WHERE kutu_id = ?", (kutu_id,)
+            "SELECT kutu_id, ad, tur, enlem, boylam, gercek, aktif, pasif_zamani FROM kutu WHERE kutu_id = ?", (kutu_id,)
         ).fetchone()
-    return dict(satir) if satir else None
+    return _kutu_sozlugu(satir) if satir else None
+
+
+def _kutu_sozlugu(satir):
+    kutu = dict(satir)
+    kutu["aktif"] = bool(kutu["aktif"])
+    return kutu
 
 
 def kutu_ekle(kutu_id, ad, tur, enlem, boylam, gercek):
@@ -258,11 +272,22 @@ def kutu_ekle(kutu_id, ad, tur, enlem, boylam, gercek):
     return imlec.rowcount == 1
 
 
-def kutu_konum_guncelle(kutu_id, enlem, boylam):
-    # Kutu varsa konumu güncellenir ve True döner; yoksa False.
+def kutu_guncelle(kutu_id, alanlar):
+    # alanlar: ad / tur / enlem / boylam (ölçümler aynı kalır). Kutu varsa True.
     with closing(baglanti()) as con, con:
         imlec = con.execute(
-            "UPDATE kutu SET enlem = ?, boylam = ? WHERE kutu_id = ?", (enlem, boylam, kutu_id)
+            "UPDATE kutu SET " + ", ".join(f"{k} = ?" for k in alanlar) + " WHERE kutu_id = ?",
+            [*alanlar.values(), kutu_id],
+        )
+    return imlec.rowcount == 1
+
+
+def kutu_aktiflik_degistir(kutu_id, aktif):
+    # Pasif yaparken pasif_zamani yazılır, geri açınca silinir. Durum zaten istenen gibiyse False.
+    with closing(baglanti()) as con, con:
+        imlec = con.execute(
+            "UPDATE kutu SET aktif = ?, pasif_zamani = ? WHERE kutu_id = ? AND aktif != ?",
+            (int(aktif), None if aktif else simdi().isoformat(timespec="seconds"), kutu_id, int(aktif)),
         )
     return imlec.rowcount == 1
 

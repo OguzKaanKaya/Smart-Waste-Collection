@@ -83,6 +83,9 @@ ESP32_ANAHTARI_DOSYASI = "api_anahtari_esp32.txt"
 # Aşama 9'daki tek anahtar dosyası; varsa açılışta ESP32 anahtar dosyası olarak adı değiştirilir.
 ESKI_API_ANAHTARI_DOSYASI = "api_anahtari.txt"
 
+# Kutu türleri (sabit liste, 9c-3). Mevcut kutular "genel".
+KUTU_TURLERI = ("genel", "geri_donusum", "organik", "cam_metal")
+
 # Kullanıcı girişi (kimlik.py): token geçerlilik süresi, hatalı giriş sınırı, en kısa şifre.
 TOKEN_GECERLILIK_GUN = 7
 GIRIS_DENEME_SINIRI = 5   # aynı kullanıcı adıyla art arda bu kadar hatalı denemeden sonra

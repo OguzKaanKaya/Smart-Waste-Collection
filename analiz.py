@@ -101,7 +101,7 @@ def dolum_hizi_ozeti(gun):
     # Kutular ortalama dolum hızına göre (en hızlı önce) sıralanır; verisi olmayanlar sonda.
     seriler = kutulara_ayir(olcumleri_getir(baslangic_zamani(gun)))
     sonuc = []
-    for kutu in kutulari_son_olcumle_getir():
+    for kutu in kutulari_son_olcumle_getir(pasif_dahil=True):  # pasiflerin de geçmiş verisi var
         parcalar = list(dolum_parcalari(seriler.get(kutu["kutu_id"], [])))
         toplam_sure = sum(s for _, _, s in parcalar)
         hiz = round(sum(a for _, a, _ in parcalar) / toplam_sure, 2) if toplam_sure else None
@@ -109,6 +109,7 @@ def dolum_hizi_ozeti(gun):
             "kutu_id": kutu["kutu_id"],
             "ad": kutu["ad"],
             "gercek": kutu["gercek"],
+            "aktif": kutu["aktif"],
             "ortalama_dolum_hizi": hiz,
         })
     sonuc.sort(key=lambda k: (k["ortalama_dolum_hizi"] is None, -(k["ortalama_dolum_hizi"] or 0)))

@@ -274,7 +274,7 @@ Kod yerel klasörden değil GitHub'dan alınır. Bu yüzden git'te olmayan dosya
 |---|---|---|
 | 1 | Ayarlar (`/ayarlar`) | **yayında** |
 | 2 | Giriş ve roller (`/giris`, `/ben`, `/kullanicilar`). **Uygulama anahtarı kaldırılır.** | **yayında** |
-| 3 | Kutu düzenleme, pasif yapma | yapılacak |
+| 3 | Kutu düzenleme, pasif yapma | hazır (yerelde test edildi, yayın bekliyor) |
 | 4 | "Toplandı" butonu, `/toplamalar` | yapılacak |
 | 5 | Simülatör yönetimi (`/simulator`) | yapılacak |
 
@@ -367,7 +367,9 @@ Değişiklik hemen geçerli olur: durumlar, uyarılar, rota, simülatör. **Rapo
 **Pasif kutu** silinmez:
 - `/kutular`, `/uyarilar`, `/rota` ve simülatörde görünmez.
 - `GET /kutular?pasif=true` ile pasifler de listelenir.
-- Geçmişi (`/kutular/{id}/gecmis`) ve rapordaki ölçüm, toplama ve taşmaları kalır. Pasif yapılmadan önceki turlarda hesaba katılır.
+- Geçmişi (`/kutular/{id}/gecmis`), dolum hızı sıralaması (`aktif: false` ile) ve rapordaki ölçüm, toplama ve taşmaları kalır. Rapordaki turlarda sadece pasif yapılmadan önceki turlarda hesaba katılır.
+- Geri açılınca (`/aktif`) `pasif_zamani` silinir. Rapor geçmiş kaydı tutmadığı için kutu o andan sonra bütün turlarda sayılır (pasif kaldığı aralık dahil).
+- Simülatör `gecmis` pasif sanal kutulara veri üretmez (eski sanal verileri yine silinir). `canli` pasif kutuları atlar, çalışırken pasif yapılan kutuyu da bırakır.
 - Pasif kutuya ölçüm (`POST /olcum`) ya da "toplandı" gelirse 409 `{"detail":"Kutu pasif"}`.
 
 `GET /kutular` cevabında her kutuya yeni alanlar eklenir:
@@ -590,15 +592,16 @@ X-API-Key: ANAHTAR
 | `401` | ESP32 anahtarı yanlış ya da yok, yönetici girişi de yok |
 | `403` | Token var ama kullanıcı yönetici değil |
 | `404` | Kutu yok: `{"detail":"Kutu bulunamadı"}` |
+| `409` | Kutu pasif: `{"detail":"Kutu pasif"}` |
 | `422` | `doluluk` 0'dan küçük ya da 100'den büyük, sayı değil ya da hiç yok. `kutu_id` eksik. JSON bozuk. |
 
 ---
 
 ### GET /kutular
 
-Tüm kutuları son ölçümleri ve durumlarıyla birlikte listeler. Harita ve ana ekran için kullanılır. Kutular numara sırasıyla gelir (`kutu1`, `kutu2`, …, `kutu10`).
+Aktif kutuları son ölçümleri ve durumlarıyla birlikte listeler. Harita ve ana ekran için kullanılır. Kutular numara sırasıyla gelir (`kutu1`, `kutu2`, …, `kutu10`).
 
-**Parametreler:** Yok.
+**Parametreler:** `pasif` (isteğe bağlı, varsayılan `false`): `true` ise pasif kutular da gelir (ör. yönetici ekranında geri açmak için).
 
 **Örnek istek:** `GET http://127.0.0.1:8000/kutular`
 
@@ -606,17 +609,18 @@ Tüm kutuları son ölçümleri ve durumlarıyla birlikte listeler. Harita ve an
 
 ```json
 [
-  {"kutu_id":"kutu1","ad":"Kutu 1","tur":"genel","enlem":40.951911,"boylam":29.390627,"gercek":1,"doluluk":null,"zaman":null,"durum":"veri yok"},
-  {"kutu_id":"kutu6","ad":"Sanal Kutu 6","tur":"genel","enlem":40.953426,"boylam":29.392003,"gercek":0,"doluluk":70.8,"zaman":"2026-12-06T18:00:00","durum":"toplanmalı"}
+  {"kutu_id":"kutu1","ad":"Kutu 1","tur":"genel","enlem":40.951911,"boylam":29.390627,"gercek":1,"aktif":true,"pasif_zamani":null,"doluluk":null,"zaman":null,"durum":"veri yok"},
+  {"kutu_id":"kutu6","ad":"Sanal Kutu 6","tur":"genel","enlem":40.953426,"boylam":29.392003,"gercek":0,"aktif":true,"pasif_zamani":null,"doluluk":70.8,"zaman":"2026-12-06T18:00:00","durum":"toplanmalı"}
 ]
 ```
 
 | Alan | Anlamı |
 |---|---|
 | `kutu_id`, `ad` | Kutunun kimliği ve adı |
-| `tur` | Atık türü (şu an hepsi `genel`) |
+| `tur` | Atık türü: `genel`, `geri_donusum`, `organik` ya da `cam_metal` |
 | `enlem`, `boylam` | Konum (kampüs içinde, yol kenarında). |
 | `gercek` | `1` gerçek kutu, `0` sanal kutu |
+| `aktif`, `pasif_zamani` | Kutu kullanımda mı; pasifse ne zaman pasif yapıldığı (yoksa `null`). Bkz. [Kutu düzenleme ve pasif yapma](#kutu-düzenleme-ve-pasif-yapma) |
 | `doluluk`, `zaman` | Son ölçüm. Ölçüm yoksa `null`. |
 | `durum` | `toplanmalı`, `normal` ya da `veri yok` |
 
@@ -783,10 +787,10 @@ Kutuları ortalama dolum hızına göre, **en hızlı dolan önce** olacak şeki
 
 ```json
 {"gun":14,"dolum_hizi_birimi":"puan/saat","kutular":[
-  {"kutu_id":"kutu10","ad":"Sanal Kutu 10","gercek":0,"ortalama_dolum_hizi":3.53,"sira":1},
-  {"kutu_id":"kutu9","ad":"Sanal Kutu 9","gercek":0,"ortalama_dolum_hizi":3.2,"sira":2},
-  {"kutu_id":"kutu2","ad":"Sanal Kutu 2","gercek":0,"ortalama_dolum_hizi":0.96,"sira":9},
-  {"kutu_id":"kutu1","ad":"Kutu 1","gercek":1,"ortalama_dolum_hizi":null,"sira":10}
+  {"kutu_id":"kutu10","ad":"Sanal Kutu 10","gercek":0,"aktif":true,"ortalama_dolum_hizi":3.53,"sira":1},
+  {"kutu_id":"kutu9","ad":"Sanal Kutu 9","gercek":0,"aktif":true,"ortalama_dolum_hizi":3.2,"sira":2},
+  {"kutu_id":"kutu2","ad":"Sanal Kutu 2","gercek":0,"aktif":true,"ortalama_dolum_hizi":0.96,"sira":9},
+  {"kutu_id":"kutu1","ad":"Kutu 1","gercek":1,"aktif":true,"ortalama_dolum_hizi":null,"sira":10}
 ]}
 ```
 
@@ -811,7 +815,7 @@ Yeni kutu ekler.
 | `kutu_id` | Evet | Yeni kimlik. Sadece harf, rakam, `_` ve `-` (en fazla 50 karakter), örneğin `"kutu11"` |
 | `ad` | Evet | Kutunun adı, örneğin `"Kutu 11"` |
 | `enlem`, `boylam` | Evet | Konum (bkz. Konum kuralları) |
-| `tur` | Hayır | Atık türü, varsayılan `"genel"` |
+| `tur` | Hayır | Atık türü: `genel` (varsayılan), `geri_donusum`, `organik`, `cam_metal` |
 | `gercek` | Hayır | `true` gerçek kutu, `false` sanal kutu. Varsayılan `false` |
 
 **Örnek istek:**
@@ -827,7 +831,7 @@ Authorization: Bearer TOKEN
 **Örnek cevap (201):** Eklenen kutu ve en yakın yol (`mesafe_m`: metre) döner.
 
 ```json
-{"kutu_id":"test3","ad":"T3","tur":"geri_donusum","enlem":40.950623,"boylam":29.388827,"gercek":1,"en_yakin_yol":{"yol_no":11,"ad":"Yol 11","mesafe_m":6.0}}
+{"kutu_id":"test3","ad":"T3","tur":"geri_donusum","enlem":40.950623,"boylam":29.388827,"gercek":1,"aktif":true,"pasif_zamani":null,"en_yakin_yol":{"yol_no":11,"ad":"Yol 11","mesafe_m":6.0}}
 ```
 
 **Hata kodları:**
@@ -839,7 +843,7 @@ Authorization: Bearer TOKEN
 | `409` | `kutu_id` zaten var: `{"detail":"Bu kutu_id zaten var"}` |
 | `422` | Konum kampüs dışında: `{"detail":"Konum kampüs sınırı dışında"}` |
 | `422` | Yola uzak: `{"detail":"Konum en yakın yoldan 30 m'den uzak (en yakın: Yol 11, 49.6 m)"}` |
-| `422` | Zorunlu alan eksik, `kutu_id` biçimi hatalı, `enlem` −90…90 / `boylam` −180…180 dışında. |
+| `422` | Zorunlu alan eksik, `kutu_id` biçimi hatalı, `tur` listede yok, `enlem` −90…90 / `boylam` −180…180 dışında. |
 | `503` | Sınır veya yol dosyası okunamıyor. |
 
 ---
@@ -848,9 +852,15 @@ Authorization: Bearer TOKEN
 
 **Yetki:** yönetici.
 
-Bir kutunun konumunu değiştirir. Kutunun diğer bilgileri ve ölçümleri aynı kalır.
+Kutunun adını, türünü ya da konumunu değiştirir. Sadece gönderilen alanlar değişir, ölçümler aynı kalır. Pasif kutu da düzenlenebilir.
 
-**Gövde (JSON):** `enlem` ve `boylam` (ikisi de zorunlu).
+**Gövde (JSON):** Hepsi isteğe bağlı, en az biri gerekli.
+
+| Alan | Değer |
+|---|---|
+| `ad` | Yeni ad (1–100 karakter) |
+| `tur` | `genel`, `geri_donusum`, `organik` ya da `cam_metal` |
+| `enlem`, `boylam` | Yeni konum, **ikisi birlikte** (bkz. Konum kuralları) |
 
 **Örnek istek:**
 
@@ -859,13 +869,13 @@ PUT http://127.0.0.1:8000/kutular/kutu3
 Content-Type: application/json
 Authorization: Bearer TOKEN
 
-{"enlem": 40.951534, "boylam": 29.386647}
+{"tur": "geri_donusum", "enlem": 40.951534, "boylam": 29.386647}
 ```
 
 **Örnek cevap (200):** Güncellenen kutu ve en yakın yol döner.
 
 ```json
-{"kutu_id":"kutu3","ad":"Sanal Kutu 3","tur":"genel","enlem":40.951534,"boylam":29.386647,"gercek":0,"en_yakin_yol":{"yol_no":19,"ad":"Yol 19","mesafe_m":5.7}}
+{"kutu_id":"kutu3","ad":"Sanal Kutu 3","tur":"geri_donusum","enlem":40.951534,"boylam":29.386647,"gercek":0,"aktif":true,"pasif_zamani":null,"en_yakin_yol":{"yol_no":19,"ad":"Yol 19","mesafe_m":5.7}}
 ```
 
 **Hata kodları:**
@@ -875,8 +885,34 @@ Authorization: Bearer TOKEN
 | `401` | Giriş yok ya da token geçersiz |
 | `403` | Kullanıcı yönetici değil |
 | `404` | Kutu yok: `{"detail":"Kutu bulunamadı"}` |
-| `422` | Konum kampüs dışında veya yola 30 m'den uzak (mesajlar `POST /kutular` ile aynı). `enlem`/`boylam` eksik ya da aralık dışında. |
+| `422` | Konum kampüs dışında veya yola 30 m'den uzak (mesajlar `POST /kutular` ile aynı). Boş gövde, tek başına `enlem` ya da `boylam`, `tur` listede yok, `ad` boş. |
 | `503` | Sınır veya yol dosyası okunamıyor. |
+
+---
+
+### DELETE /kutular/{kutu_id}
+
+**Yetki:** yönetici.
+
+Kutuyu **pasif yapar**, silmez. Pasif kutu `/kutular`, `/uyarilar`, `/rota` ve simülatörde görünmez; geçmişi ve rapordaki eski verileri kalır. Ayrıntılar: [Kutu düzenleme ve pasif yapma](#kutu-düzenleme-ve-pasif-yapma).
+
+**Örnek cevap (200):**
+
+```json
+{"kutu_id":"kutu6","ad":"Sanal Kutu 6","tur":"genel","enlem":40.953426,"boylam":29.392003,"gercek":0,"aktif":false,"pasif_zamani":"2026-12-20T20:58:17"}
+```
+
+**Hata kodları:** `401`, `403` (yukarıdaki gibi), `404` kutu yok, `409` `{"detail":"Kutu zaten pasif"}`.
+
+---
+
+### POST /kutular/{kutu_id}/aktif
+
+**Yetki:** yönetici.
+
+Pasif kutuyu geri açar (`aktif: true`, `pasif_zamani: null`). Gövde yok. Cevap `DELETE` ile aynı biçimde.
+
+**Hata kodları:** `401`, `403`, `404` kutu yok, `409` `{"detail":"Kutu zaten aktif"}`.
 
 ---
 
@@ -1072,6 +1108,7 @@ Dönem raporu: ölçüm ve toplama sayıları, taşma oranı, tur başına rota 
   - Her tur için kutunun durumuna, tur anına kadar (o an dahil) gelen son ölçüme bakılarak karar verilir.
   - Bu son ölçüm tam tur anında yazılmış bir toplama düşüşüyse (turun kendi boşaltması), ondan önceki dolu değer kullanılır.
   - Toplanmalı kutu olmayan tur **boş tur** sayılır; o turda araç tura çıkmaz.
+  - Pasif kutu sadece pasif yapılmadan önceki turlarda sayılır (toplanmalı listesi, tüm kutular ve numara sırası rotaları o turdaki kutulara göre). `kutular` listesinde pasifler de `aktif: false` ile durur.
   - **Ortalama verimlilik sadece dolu turlardan hesaplanır.** Boş tur sayısı ayrıca verilir.
   - Her turda A (bütün kutular, "veri yok" olanlar dahil) ve B (sadece toplanmalı kutular) `GET /rota` ile aynı yöntemle hesaplanır.
   - Kutuların ve yolların **bugünkü** hâli kullanılır, çünkü geçmiş konumlar saklanmıyor.

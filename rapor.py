@@ -116,21 +116,32 @@ def _turlar(kutular, seriler, baslangic, bitis, detay, ayar):
     kutu_idx = list(range(len(kapilar), len(noktalar)))
     sure, mesafe = m["sure_sn"], m["mesafe_m"]
 
-    a_tur, _ = en_iyi_tur(m, kapilar_idx, kutu_idx, RAPOR_ARAMA_SURESI_SN)
-    a = ozet(m, ids, a_tur["kapi"], a_tur["sira"])
-    numara_kapi = min(kapilar_idx, key=lambda g: tur_toplami(sure, g, kutu_idx))
-    numara = ozet(m, ids, numara_kapi, kutu_idx)
+    # Pasif kutu, pasif yapıldığı andan sonraki turlarda yoktur. A (tüm kutular) ve numara sırası
+    # o turda var olan kutulara göre; aynı kutu kümesi için bir kez hesaplanır.
+    pasif_zamani = {ids[i]: k["pasif_zamani"] for i, k in zip(kutu_idx, kutular)}
+    karsilastirma = {}
+
+    def tum_ve_numara(mevcut):
+        if mevcut not in karsilastirma:
+            a_tur, _ = en_iyi_tur(m, kapilar_idx, list(mevcut), RAPOR_ARAMA_SURESI_SN)
+            numara_kapi = min(kapilar_idx, key=lambda g: tur_toplami(sure, g, list(mevcut)))
+            karsilastirma[mevcut] = (ozet(m, ids, a_tur["kapi"], a_tur["sira"]),
+                                     ozet(m, ids, numara_kapi, list(mevcut)))
+        return karsilastirma[mevcut]
 
     zaman_listeleri = {k: [z for z, _ in s] for k, s in seriler.items()}
     onbellek = {}
     liste = []
     for an in tur_zamanlari(baslangic, bitis, ayar["tur_saatleri"]):
         tur_ani = _iso(an)
-        toplanacak = [i for i in kutu_idx
+        mevcut = tuple(i for i in kutu_idx if pasif_zamani[ids[i]] is None or tur_ani < pasif_zamani[ids[i]])
+        a, numara = tum_ve_numara(mevcut)
+        toplanacak = [i for i in mevcut
                       if durum_hesapla(tur_oncesi_doluluk(seriler.get(ids[i], []), zaman_listeleri.get(ids[i], []),
                                                           tur_ani), ayar["esik"]) == TOPLANMALI]
         kayit = {"zaman": tur_ani, "bos_tur": not toplanacak, "toplanmali_kutular": [ids[i] for i in toplanacak],
-                 "tum_kutular": {"toplam_sure_sn": a["toplam_sure_sn"], "toplam_mesafe_m": a["toplam_mesafe_m"]}}
+                 "tum_kutular": {"toplam_sure_sn": a["toplam_sure_sn"], "toplam_mesafe_m": a["toplam_mesafe_m"]},
+                 "_numara": numara}
         if toplanacak:
             anahtar = tuple(toplanacak)
             if anahtar not in onbellek:
@@ -145,6 +156,12 @@ def _turlar(kutular, seriler, baslangic, bitis, detay, ayar):
             kayit["sure_verimliligi_yuzde"] = kayit["mesafe_verimliligi_yuzde"] = None
         liste.append(kayit)
 
+    numara_toplam = {"sure_sn": sum(t["_numara"]["toplam_sure_sn"] for t in liste),
+                     "mesafe_m": sum(t["_numara"]["toplam_mesafe_m"] for t in liste)}
+    for t in liste:
+        del t["_numara"]
+    # Çıktıdaki örnek rotalar: bugünkü (aktif) kutularla.
+    a, numara = tum_ve_numara(tuple(i for i in kutu_idx if pasif_zamani[ids[i]] is None))
     dolu = [t for t in liste if not t["bos_tur"]]
     ort_sure = (round(sum(t["sure_verimliligi_yuzde"] for t in dolu) / len(dolu), 1) if dolu else None)
     ort_mesafe = (round(sum(t["mesafe_verimliligi_yuzde"] for t in dolu) / len(dolu), 1) if dolu else None)
@@ -165,14 +182,15 @@ def _turlar(kutular, seriler, baslangic, bitis, detay, ayar):
         "toplam": {
             "optimize": {"sure_sn": yuvarla(sum(t["sadece_toplanmali"]["toplam_sure_sn"] for t in dolu)),
                          "mesafe_m": yuvarla(sum(t["sadece_toplanmali"]["toplam_mesafe_m"] for t in dolu))},
-            "tum_kutular": {"sure_sn": yuvarla(a["toplam_sure_sn"] * len(liste)),
-                            "mesafe_m": yuvarla(a["toplam_mesafe_m"] * len(liste))},
-            "numara_sirasi": {"sure_sn": yuvarla(numara["toplam_sure_sn"] * len(liste)),
-                              "mesafe_m": yuvarla(numara["toplam_mesafe_m"] * len(liste))},
+            "tum_kutular": {"sure_sn": yuvarla(sum(t["tum_kutular"]["toplam_sure_sn"] for t in liste)),
+                            "mesafe_m": yuvarla(sum(t["tum_kutular"]["toplam_mesafe_m"] for t in liste))},
+            "numara_sirasi": {"sure_sn": yuvarla(numara_toplam["sure_sn"]),
+                              "mesafe_m": yuvarla(numara_toplam["mesafe_m"])},
         },
         "tum_kutular_rotasi": a,
         "numara_sirasi_rotasi": numara,
         "not": ("Turlar planlı tur saatlerinden yeniden kurulur; kutuların ve yolların bugünkü hâli kullanılır. "
+                "Pasif kutular sadece pasif yapılmadan önceki turlarda sayılır. "
                 "Ortalama verimlilik sadece dolu turlardan; boş turlarda araç tura çıkmaz. "
                 "Toplamlar: optimize = dolu turların rotaları, tüm kutular ve numara sırası = her planlı tur."),
     }
@@ -181,11 +199,18 @@ def _turlar(kutular, seriler, baslangic, bitis, detay, ayar):
     return sonuc
 
 
+def _pasife_kadar(bitis, kutu):
+    # Pasif kutunun veri sürekliliği pasif yapıldığı ana kadar hesaplanır.
+    if kutu["pasif_zamani"] is None:
+        return bitis
+    return min(bitis, datetime.fromisoformat(kutu["pasif_zamani"]))
+
+
 def rapor_hesapla(gun, detay=False):
     bitis = simdi().replace(microsecond=0)
     baslangic = bitis - timedelta(days=gun)
     bas = _iso(baslangic)
-    kutular = kutulari_son_olcumle_getir()
+    kutular = kutulari_son_olcumle_getir(pasif_dahil=True)  # pasifler: verisi ve eski turları kalır
     ayar = ayarlari_getir()
 
     # Tur öncesi durum için dönemden bir gün öncesinin ölçümleri de alınır; sayımlar sadece dönem içinden.
@@ -203,7 +228,7 @@ def rapor_hesapla(gun, detay=False):
         for alan in ("kutu_gun", "tasan_kutu_gun", "gozlenen_sn", "tasma_sn"):
             toplam[alan] += ist[alan]
         kutu_basina.append({
-            "kutu_id": k["kutu_id"], "gercek": k["gercek"],
+            "kutu_id": k["kutu_id"], "gercek": k["gercek"], "aktif": k["aktif"],
             "olcum_sayisi": ist["olcum_sayisi"], "toplama_sayisi": ist["toplama_sayisi"],
             "tasan_kutu_gun": ist["tasan_kutu_gun"], "kutu_gun": ist["kutu_gun"],
             "tasma_suresi_orani_yuzde": _oran(ist["tasma_sn"], ist["gozlenen_sn"]),
@@ -236,7 +261,8 @@ def rapor_hesapla(gun, detay=False):
             "hedef_yuzde": CALISMA_HEDEFI,
             "api": api,
             "api_hedefe_ulasildi": None if api is None else api["sure_yuzde"] >= CALISMA_HEDEFI,
-            "veri_surekliligi": [_veri_surekliligi(k["kutu_id"], donem.get(k["kutu_id"], []), baslangic, bitis)
+            "veri_surekliligi": [_veri_surekliligi(k["kutu_id"], donem.get(k["kutu_id"], []), baslangic,
+                                                   _pasife_kadar(bitis, k))
                                  for k in kutular if k["gercek"]],
             "not": ("API: açık kaldığı sürenin oranı (ilk çalışma kaydından itibaren). "
                     "Veri sürekliliği: gerçek kutularda beklenen ölçüm aralıklarının yüzde kaçında ölçüm geldi "

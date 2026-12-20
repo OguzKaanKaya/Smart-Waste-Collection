@@ -10,14 +10,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from typing import Annotated
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 import calisma
 import yedek
 import kimlik
 from anahtar import anahtar_hazirla, esp32_basligi
 from kimlik import ROLLER, giris_gerekli, yonetici_gerekli
-from ayarlar import CORS_IZINLI, SIFRE_MIN_UZUNLUK
+from ayarlar import CORS_IZINLI, KUTU_TURLERI, SIFRE_MIN_UZUNLUK
 from analiz import dolum_hizi_ozeti, ortalamalar
 from db import (
     aktif_yonetici_sayisi,
@@ -32,8 +32,8 @@ from db import (
     kapilari_getir,
     kutu_ekle,
     kutu_getir,
-    kutu_konum_guncelle,
-    kutu_var_mi,
+    kutu_aktiflik_degistir,
+    kutu_guncelle,
     kutulari_son_olcumle_getir,
     olcum_ekle,
     olcumleri_getir,
@@ -124,8 +124,24 @@ class KutuGiris(KonumGiris):
     # kutu_id adreste kullanıldığı için sadece harf, rakam, "_" ve "-" olabilir.
     kutu_id: str = Field(min_length=1, max_length=50, pattern=r"^[A-Za-z0-9_-]+$")
     ad: str = Field(min_length=1, max_length=100)
-    tur: str = Field("genel", min_length=1, max_length=50)
+    tur: Literal[KUTU_TURLERI] = "genel"
     gercek: bool = False
+
+
+class KutuGuncelle(BaseModel):
+    # Hepsi isteğe bağlı; konum değişecekse enlem ve boylam birlikte.
+    ad: str | None = Field(None, min_length=1, max_length=100)
+    tur: Literal[KUTU_TURLERI] | None = None
+    enlem: float | None = Field(None, ge=-90, le=90)
+    boylam: float | None = Field(None, ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def kontrol(self):
+        if (self.enlem is None) != (self.boylam is None):
+            raise ValueError("Konum için enlem ve boylam birlikte gönderilmeli")
+        if all(v is None for v in (self.ad, self.tur, self.enlem)):
+            raise ValueError("En az bir alan gönderilmeli: ad, tur, enlem + boylam")
+        return self
 
 
 class AyarGiris(BaseModel):
@@ -172,9 +188,14 @@ def kok():
     return {"durum": "çalışıyor"}
 
 
-def kutu_kontrol(kutu_id):
-    if not kutu_var_mi(kutu_id):
+def kutu_kontrol(kutu_id, aktif_olmali=False):
+    # Kutu yoksa 404; aktif_olmali ise pasif kutuya 409. Kutuyu döner.
+    kutu = kutu_getir(kutu_id)
+    if kutu is None:
         raise HTTPException(status_code=404, detail="Kutu bulunamadı")
+    if aktif_olmali and not kutu["aktif"]:
+        raise HTTPException(status_code=409, detail="Kutu pasif")
+    return kutu
 
 
 def konum_kontrol(hata):
@@ -195,7 +216,7 @@ def olcum_al(
 ):
     # ESP32 anahtarı (X-API-Key) ya da yönetici token'ı.
     kimlik.olcum_yetkisi_kontrol(anahtar, token)
-    kutu_kontrol(giris.kutu_id)
+    kutu_kontrol(giris.kutu_id, aktif_olmali=True)
     return olcum_ekle(giris.kutu_id, giris.doluluk)
 
 
@@ -281,8 +302,9 @@ def kullanici_guncelle_ucu(kullanici_adi: str, giris: KullaniciGuncelle):
 
 
 @app.get("/kutular")
-def kutular():
-    return kutulari_durumla_getir()
+def kutular(pasif: bool = False):
+    # Varsayılan: aktif kutular. pasif=true: pasifler de.
+    return kutulari_durumla_getir(pasif_dahil=pasif)
 
 
 @app.post("/kutular", status_code=201, dependencies=YONETICI)
@@ -295,12 +317,30 @@ def kutu_ekle_ucu(giris: KutuGiris):
 
 
 @app.put("/kutular/{kutu_id}", dependencies=YONETICI)
-def kutu_konum_ucu(kutu_id: str, giris: KonumGiris):
-    # Kutunun konumunu değiştirir (diğer bilgileri ve ölçümleri aynı kalır).
+def kutu_guncelle_ucu(kutu_id: str, giris: KutuGuncelle):
+    # Ad, tür, konum (gönderilenler değişir; ölçümler aynı kalır). Pasif kutu da düzenlenebilir.
     kutu_kontrol(kutu_id)
-    konum_kontrol(kutu_konum_hatasi(giris.enlem, giris.boylam))
-    kutu_konum_guncelle(kutu_id, giris.enlem, giris.boylam)
+    if giris.enlem is not None:
+        konum_kontrol(kutu_konum_hatasi(giris.enlem, giris.boylam))
+    kutu_guncelle(kutu_id, giris.model_dump(exclude_none=True))
     return konumlu_cevap(kutu_getir(kutu_id))
+
+
+@app.delete("/kutular/{kutu_id}", dependencies=YONETICI)
+def kutu_pasif_ucu(kutu_id: str):
+    # Silme = pasif yapma. Ölçümleri ve geçmişi kalır.
+    kutu_kontrol(kutu_id)
+    if not kutu_aktiflik_degistir(kutu_id, False):
+        raise HTTPException(status_code=409, detail="Kutu zaten pasif")
+    return kutu_getir(kutu_id)
+
+
+@app.post("/kutular/{kutu_id}/aktif", dependencies=YONETICI)
+def kutu_aktif_ucu(kutu_id: str):
+    kutu_kontrol(kutu_id)
+    if not kutu_aktiflik_degistir(kutu_id, True):
+        raise HTTPException(status_code=409, detail="Kutu zaten aktif")
+    return kutu_getir(kutu_id)
 
 
 @app.get("/kapilar")
