@@ -12,7 +12,7 @@ API bulutta sürekli açık. Kurulum yapmadan doğrudan kullanabilirsin.
 - **Yazma işlemleri kullanıcı girişi ister.** `POST /giris` ile token alınır ve `Authorization: Bearer TOKEN` başlığıyla gönderilir. İki rol var: **yönetici** (her şey) ve **toplayıcı** (okuma ve "toplandı"). Hesabını **Oğuz'dan** (ya da bir yöneticiden) iste. Uygulama anahtarı artık yok (bkz. [Yetkiler](#5-yetkiler-kullanıcı-girişi-ve-esp32-anahtarı)).
 - CORS açık, tarayıcıdan doğrudan istek atılabilir.
 - Alanların ve cevapların ayrıntısı: [API Referansı](#api-referansı).
-- **Yeni uç noktalar** (giriş, roller, ayarlar, "toplandı", simülatör) adım adım geliyor: [Yeni uç noktalar](#yeni-uç-noktalar-giriş-roller-toplama-ayarlar-simülatör-aşama-9c-taslak).
+- **Giriş, roller, ayarlar, "toplandı" ve simülatör yönetimi** yayında: [Yeni uç noktalar](#yeni-uç-noktalar-giriş-roller-toplama-ayarlar-simülatör-aşama-9c).
 
 Kendi bilgisayarında sahte veriyle çalışmak istersen bir sonraki bölüme bak.
 
@@ -266,9 +266,9 @@ Kod yerel klasörden değil GitHub'dan alınır. Bu yüzden git'te olmayan dosya
    - `t` + Enter ile elle tur. Turu sadece elle yapmak istersen sona `--otomatik-tur kapali` ekle.
 5. **Sunumdan sonra:** Hızlandırılmış veri analizleri bozar. Temizle: panelden `POST /simulator/gecmis` ya da `railway ssh -- python simulator.py gecmis`
 
-## Yeni uç noktalar: giriş, roller, toplama, ayarlar, simülatör (Aşama 9c, taslak)
+## Yeni uç noktalar: giriş, roller, toplama, ayarlar, simülatör (Aşama 9c)
 
-> **Durum: taslak.** Bu bölüm, kod yazılmadan önce web/mobil ekip çalışmaya başlayabilsin diye hazırlandı. Uç noktalar adım adım yayınlanacak. Bir uç nokta yayınlanınca aşağıdaki tabloda "yayında" olur. Ayrıntılarda küçük değişiklik olursa burada güncellenir.
+> **Durum: hepsi yayında** (2026-12-20). Bu bölüm önce taslak olarak yazıldı, uç noktalar adım adım yayınlandı. Ayrıntılarda küçük değişiklik olursa burada güncellenir.
 
 | Adım | Kapsam | Durum |
 |---|---|---|
@@ -276,7 +276,7 @@ Kod yerel klasörden değil GitHub'dan alınır. Bu yüzden git'te olmayan dosya
 | 2 | Giriş ve roller (`/giris`, `/ben`, `/kullanicilar`). **Uygulama anahtarı kaldırılır.** | **yayında** |
 | 3 | Kutu düzenleme, pasif yapma | **yayında** |
 | 4 | "Toplandı" butonu, `/toplamalar` | **yayında** |
-| 5 | Simülatör yönetimi (`/simulator`) | hazır (yerelde test edildi, yayın bekliyor) |
+| 5 | Simülatör yönetimi (`/simulator`) | **yayında** |
 
 ### Roller ve yetkiler
 
