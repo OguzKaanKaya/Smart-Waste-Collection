@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 import calisma
 import yedek
 import kimlik
+import toplama
 from anahtar import anahtar_hazirla, esp32_basligi
 from kimlik import ROLLER, giris_gerekli, yonetici_gerekli
 from ayarlar import CORS_IZINLI, KUTU_TURLERI, SIFRE_MIN_UZUNLUK
@@ -34,6 +35,7 @@ from db import (
     kutu_getir,
     kutu_aktiflik_degistir,
     kutu_guncelle,
+    toplama_bildirimi_ekle,
     kutulari_son_olcumle_getir,
     olcum_ekle,
     olcumleri_getir,
@@ -304,7 +306,45 @@ def kullanici_guncelle_ucu(kullanici_adi: str, giris: KullaniciGuncelle):
 @app.get("/kutular")
 def kutular(pasif: bool = False):
     # Varsayılan: aktif kutular. pasif=true: pasifler de.
-    return kutulari_durumla_getir(pasif_dahil=pasif)
+    # son_toplama: son 24 saatteki en son toplama (zaman, durum), yoksa null. "durum" yine sadece sensörden.
+    kutu_listesi = kutulari_durumla_getir(pasif_dahil=pasif)
+    an = simdi().replace(microsecond=0)
+    son = toplama.toplamalari_getir(an - timedelta(hours=24), an)
+    for k in kutu_listesi:
+        liste = son.get(k["kutu_id"])
+        k["son_toplama"] = {"zaman": liste[-1]["zaman"], "durum": liste[-1]["durum"]} if liste else None
+    return kutu_listesi
+
+
+@app.post("/kutular/{kutu_id}/toplandi", status_code=201)
+def toplandi(kutu_id: str, kullanici: dict = Depends(giris_gerekli)):
+    # Toplayıcı ya da yönetici. Basış kaydedilir; sensör düşüşüyle eşleşmesi sorgu anında hesaplanır.
+    kutu_kontrol(kutu_id, aktif_olmali=True)
+    bildirim = toplama_bildirimi_ekle(kutu_id, kullanici["kullanici_adi"])
+    pencere = ayarlari_getir()["toplama_eslesme_dk"]
+    an = datetime.fromisoformat(bildirim["zaman"])
+    liste = toplama.toplamalari_getir(an - timedelta(minutes=2 * pencere), an, kutu_id, pencere).get(kutu_id, [])
+    bu = next((t for t in liste if any(b["bildirim_id"] == bildirim["bildirim_id"] for b in t["butonlar"])), None)
+    return {**bildirim, "simulator_bosaltti": False,
+            "toplama": {"zaman": bu["zaman"], "durum": bu["durum"]} if bu else None}
+
+
+@app.get("/toplamalar", dependencies=YONETICI)
+def toplamalar(
+    gun: int = Query(1, ge=1, le=365),
+    durum: Literal[toplama.DURUMLAR] | None = None,
+    kutu_id: str | None = None,
+):
+    # Son "gun" gündeki toplamalar (sensör + buton birleşik), en yeni önce. Pasif kutular dahil.
+    if kutu_id is not None:
+        kutu_kontrol(kutu_id)
+    pencere = ayarlari_getir()["toplama_eslesme_dk"]
+    an = simdi().replace(microsecond=0)
+    hepsi = [t for liste in toplama.toplamalari_getir(an - timedelta(days=gun), an, kutu_id, pencere).values()
+             for t in liste]
+    hepsi.sort(key=lambda t: t["zaman"], reverse=True)
+    secilen = [t for t in hepsi if durum is None or t["durum"] == durum]
+    return {"gun": gun, "eslesme_dk": pencere, "ozet": toplama.ozet(secilen), "toplamalar": secilen}
 
 
 @app.post("/kutular", status_code=201, dependencies=YONETICI)

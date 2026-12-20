@@ -96,6 +96,18 @@ def tablolari_olustur():
                 bitis          TEXT NOT NULL
             )
         """)
+        # "Toplandı" butonu basışları (9c-4). Sensörle eşleştirme sorgu anında yapılır (toplama.py).
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS toplama_bildirimi (
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                kutu_id        TEXT NOT NULL REFERENCES kutu(kutu_id),
+                kullanici_adi  TEXT NOT NULL REFERENCES kullanici(kullanici_adi),
+                zaman          TEXT NOT NULL
+            )
+        """)
+        # Panel sık soracağı için (son 24 saat): zamana göre ölçüm ve bildirim arama.
+        con.execute("CREATE INDEX IF NOT EXISTS olcum_zaman ON olcum (zaman)")
+        con.execute("CREATE INDEX IF NOT EXISTS toplama_bildirimi_zaman ON toplama_bildirimi (zaman)")
         # Prototipteki tek gerçek kutu.
         # Koordinat kesin (Oğuz onayladı): kampüs içinde, Yol 23 kenarında. Değişirse PUT /kutular/kutu1.
         con.execute("""
@@ -353,6 +365,29 @@ def olcumleri_toplu_ekle(olcumler):
     # olcumler: (kutu_id, doluluk, zaman) listesi. Tek işlemde yazılır (geçmiş veri üretimi için).
     with closing(baglanti()) as con, con:
         con.executemany("INSERT INTO olcum (kutu_id, doluluk, zaman) VALUES (?, ?, ?)", olcumler)
+
+
+def toplama_bildirimi_ekle(kutu_id, kullanici_adi):
+    zaman = simdi().isoformat(timespec="seconds")
+    with closing(baglanti()) as con, con:
+        imlec = con.execute("INSERT INTO toplama_bildirimi (kutu_id, kullanici_adi, zaman) VALUES (?, ?, ?)",
+                            (kutu_id, kullanici_adi, zaman))
+    return {"bildirim_id": imlec.lastrowid, "kutu_id": kutu_id, "zaman": zaman, "kullanici_adi": kullanici_adi}
+
+
+def toplama_bildirimlerini_getir(baslangic, bitis=None, kutu_id=None):
+    # baslangic–bitis (dahil) arasındaki buton basışları, zamana göre.
+    sorgu = "SELECT id AS bildirim_id, kutu_id, zaman, kullanici_adi FROM toplama_bildirimi WHERE zaman >= ?"
+    parametreler = [baslangic]
+    if bitis is not None:
+        sorgu += " AND zaman <= ?"
+        parametreler.append(bitis)
+    if kutu_id is not None:
+        sorgu += " AND kutu_id = ?"
+        parametreler.append(kutu_id)
+    with closing(baglanti()) as con:
+        satirlar = con.execute(sorgu + " ORDER BY zaman, id", parametreler).fetchall()
+    return [dict(s) for s in satirlar]
 
 
 def olcum_ekle(kutu_id, doluluk):

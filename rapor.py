@@ -33,8 +33,16 @@ from ayarlar import (
     TOPLAMA_DUSUSU,
 )
 from calisma import calisma_orani
-from db import ayarlari_getir, ilk_olcum_zamani, kapilari_getir, kutulari_son_olcumle_getir, olcumleri_getir
+from db import (
+    ayarlari_getir,
+    ilk_olcum_zamani,
+    kapilari_getir,
+    kutulari_son_olcumle_getir,
+    olcumleri_getir,
+    toplama_bildirimlerini_getir,
+)
 from durum import TOPLANMALI, durum_hesapla
+import toplama
 from rota import en_iyi_tur, ozet, tur_toplami, yuvarla, yuzde
 from yol_agi import matris
 from zaman import simdi
@@ -73,7 +81,6 @@ def tur_oncesi_doluluk(seri, zamanlar, tur_ani):
 
 
 def _kutu_istatistigi(seri):
-    toplama = sum(1 for (_, d0), (_, d1) in zip(seri, seri[1:]) if d0 - d1 >= TOPLAMA_DUSUSU)
     gunler = defaultdict(bool)
     for z, d in seri:
         gunler[z[:10]] |= d >= TASMA
@@ -84,7 +91,7 @@ def _kutu_istatistigi(seri):
             gozlenen += sure
             if d0 >= TASMA:
                 tasma_suresi += sure
-    return {"olcum_sayisi": len(seri), "toplama_sayisi": toplama, "kutu_gun": len(gunler),
+    return {"olcum_sayisi": len(seri), "kutu_gun": len(gunler),
             "tasan_kutu_gun": sum(gunler.values()), "gozlenen_sn": gozlenen, "tasma_sn": tasma_suresi}
 
 
@@ -219,12 +226,23 @@ def rapor_hesapla(gun, detay=False):
         seriler[o["kutu_id"]].append((o["zaman"], o["doluluk"]))
     donem = {k: [(z, d) for z, d in s if z >= bas] for k, s in seriler.items()}
 
+    # Toplamalar: sensör düşüşleri + "toplandı" butonları, birleşik (toplama.py). Dönem içindekiler sayılır.
+    pencere = ayar["toplama_eslesme_dk"]
+    butonlar = defaultdict(list)
+    for b in toplama_bildirimlerini_getir(_iso(baslangic - timedelta(minutes=pencere)), _iso(bitis)):
+        butonlar[b["kutu_id"]].append(b)
+    kutu_toplamalari = toplama.kutu_toplamalari(seriler, butonlar, pencere, bas)
+
     kutu_basina, toplam = [], defaultdict(float)
     for k in kutular:
         ist = _kutu_istatistigi(donem.get(k["kutu_id"], []))
         tur = "gercek" if k["gercek"] else "sanal"
+        kt = toplama.ozet(kutu_toplamalari.get(k["kutu_id"], []))
+        ist["toplama_sayisi"] = kt["toplam"]
         toplam["olcum_" + tur] += ist["olcum_sayisi"]
-        toplam["toplama_" + tur] += ist["toplama_sayisi"]
+        toplam["toplama_" + tur] += kt["toplam"]
+        for d in toplama.DURUMLAR:
+            toplam["toplama_" + d] += kt[d]
         for alan in ("kutu_gun", "tasan_kutu_gun", "gozlenen_sn", "tasma_sn"):
             toplam[alan] += ist[alan]
         kutu_basina.append({
@@ -245,7 +263,11 @@ def rapor_hesapla(gun, detay=False):
                      "gercek": int(toplam["olcum_gercek"]), "sanal": int(toplam["olcum_sanal"])},
         "toplamalar": {"toplam": int(toplam["toplama_gercek"] + toplam["toplama_sanal"]),
                        "gercek": int(toplam["toplama_gercek"]), "sanal": int(toplam["toplama_sanal"]),
-                       "tanim": f"Art arda iki ölçüm arasında en az {TOPLAMA_DUSUSU} puan düşüş"},
+                       **{d: int(toplam["toplama_" + d]) for d in toplama.DURUMLAR},
+                       "eslesme_dk": pencere,
+                       "tanim": (f"Sensör düşüşü (art arda iki ölçüm arasında en az {TOPLAMA_DUSUSU} puan) ve "
+                                 f"'toplandı' butonu, {pencere} dk içindeyse tek toplama. dogrulandi: ikisi de, "
+                                 "sensor: sadece düşüş, dogrulanmadi: sadece buton.")},
         "tasma": {
             "kutu_gun_orani_yuzde": kutu_gun_orani,
             "tasan_kutu_gun": int(toplam["tasan_kutu_gun"]), "kutu_gun": int(toplam["kutu_gun"]),

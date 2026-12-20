@@ -275,7 +275,7 @@ Kod yerel klasörden değil GitHub'dan alınır. Bu yüzden git'te olmayan dosya
 | 1 | Ayarlar (`/ayarlar`) | **yayında** |
 | 2 | Giriş ve roller (`/giris`, `/ben`, `/kullanicilar`). **Uygulama anahtarı kaldırılır.** | **yayında** |
 | 3 | Kutu düzenleme, pasif yapma | **yayında** |
-| 4 | "Toplandı" butonu, `/toplamalar` | yapılacak |
+| 4 | "Toplandı" butonu, `/toplamalar` | hazır (yerelde test edildi, yayın bekliyor) |
 | 5 | Simülatör yönetimi (`/simulator`) | yapılacak |
 
 ### Roller ve yetkiler
@@ -388,7 +388,7 @@ POST /kutular/kutu3/toplandi
 Authorization: Bearer ...
 ```
 
-Gövde yok. Cevap (201):
+**Yetki:** toplayıcı ya da yönetici. Gövde yok. Cevap (201):
 
 ```json
 {"bildirim_id": 12, "kutu_id": "kutu3", "zaman": "2026-12-21T08:10:40", "kullanici_adi": "ayse",
@@ -407,13 +407,15 @@ Gövde yok. Cevap (201):
 
 - Aynı kutuya pencere içinde birden çok basılırsa (ör. iki toplayıcı) tek toplama sayılır, basanların hepsi listelenir.
 - Durum sonradan değişebilir: butona basıldıktan sonra sensör düşüşü gelirse `dogrulanmadi` → `dogrulandi` olur. Panel bunu düzenli sorarak görür.
-- **Sanal kutular:** Panelden başlatılan canlı simülasyon açıksa butona basılınca o kutu hemen boşaltılır (`simulator_bosaltti: true`) ve toplama `dogrulandi` olur. Simülasyon kapalıysa sadece kayıt tutulur.
+- `toplama`: Basıştan hemen sonraki durum (sensör düşüşü az önce geldiyse `dogrulandi`, yoksa `dogrulanmadi`). Kalıcı durum için `GET /toplamalar` ya da `/kutular`'daki `son_toplama`.
+- Hatalar: giriş yok `401`, kutu yok `404`, kutu pasif `409` `{"detail":"Kutu pasif"}`.
+- **Sanal kutular:** Panelden başlatılan canlı simülasyon açıksa butona basılınca o kutu hemen boşaltılır (`simulator_bosaltti: true`) ve toplama `dogrulandi` olur. Simülasyon kapalıysa sadece kayıt tutulur. (Panelden simülasyon 5. adımda gelir; o zamana kadar `simulator_bosaltti` her zaman `false`.)
 - Rapordaki toplama sayısı bu birleşik listeden gelir. Hiçbir toplama iki kez sayılmaz.
 
-`GET /toplamalar?gun=1&durum=&kutu_id=` (yönetici). `gun`: 1–365, varsayılan 1. `durum` ve `kutu_id` isteğe bağlı. En yeni toplama önce gelir:
+`GET /toplamalar?gun=1&durum=&kutu_id=` (yönetici). `gun`: 1–365, varsayılan 1. `durum` ve `kutu_id` isteğe bağlı (`ozet` de bu süzgece göre sayılır). Pasif kutuların toplamaları da gelir. En yeni toplama önce gelir. Hatalar: `401`, `403` (toplayıcı), `404` kutu yok, `422` `gun`/`durum` hatalı.
 
 ```json
-{"eslesme_dk": 15,
+{"gun": 1, "eslesme_dk": 15,
  "ozet": {"toplam": 5, "dogrulandi": 3, "sensor": 1, "dogrulanmadi": 1},
  "toplamalar": [
    {"kutu_id": "kutu3", "zaman": "2026-12-21T08:11:00", "durum": "dogrulandi",
@@ -609,8 +611,8 @@ Aktif kutuları son ölçümleri ve durumlarıyla birlikte listeler. Harita ve a
 
 ```json
 [
-  {"kutu_id":"kutu1","ad":"Kutu 1","tur":"genel","enlem":40.951911,"boylam":29.390627,"gercek":1,"aktif":true,"pasif_zamani":null,"doluluk":null,"zaman":null,"durum":"veri yok"},
-  {"kutu_id":"kutu6","ad":"Sanal Kutu 6","tur":"genel","enlem":40.953426,"boylam":29.392003,"gercek":0,"aktif":true,"pasif_zamani":null,"doluluk":70.8,"zaman":"2026-12-06T18:00:00","durum":"toplanmalı"}
+  {"kutu_id":"kutu1","ad":"Kutu 1","tur":"genel","enlem":40.951911,"boylam":29.390627,"gercek":1,"aktif":true,"pasif_zamani":null,"doluluk":null,"zaman":null,"durum":"veri yok","son_toplama":null},
+  {"kutu_id":"kutu6","ad":"Sanal Kutu 6","tur":"genel","enlem":40.953426,"boylam":29.392003,"gercek":0,"aktif":true,"pasif_zamani":null,"doluluk":70.8,"zaman":"2026-12-06T18:00:00","durum":"toplanmalı","son_toplama":{"zaman":"2026-12-06T08:10:00","durum":"sensor"}}
 ]
 ```
 
@@ -620,6 +622,7 @@ Aktif kutuları son ölçümleri ve durumlarıyla birlikte listeler. Harita ve a
 | `tur` | Atık türü: `genel`, `geri_donusum`, `organik` ya da `cam_metal` |
 | `enlem`, `boylam` | Konum (kampüs içinde, yol kenarında). |
 | `gercek` | `1` gerçek kutu, `0` sanal kutu |
+| `son_toplama` | Son 24 saatteki en son toplama `{"zaman","durum"}` (`dogrulandi` / `sensor` / `dogrulanmadi`), yoksa `null`. Bkz. ["Toplandı" butonu](#toplandı-butonu) |
 | `aktif`, `pasif_zamani` | Kutu kullanımda mı; pasifse ne zaman pasif yapıldığı (yoksa `null`). Bkz. [Kutu düzenleme ve pasif yapma](#kutu-düzenleme-ve-pasif-yapma) |
 | `doluluk`, `zaman` | Son ölçüm. Ölçüm yoksa `null`. |
 | `durum` | `toplanmalı`, `normal` ya da `veri yok` |
@@ -1100,7 +1103,8 @@ Dönem raporu: ölçüm ve toplama sayıları, taşma oranı, tur başına rota 
 | `detay` | Hayır | `false` | `true` ise her turun listesi (`turlar.liste`) de döner |
 
 **Nasıl hesaplanır:**
-- **Toplama:** Art arda iki ölçüm arasında en az 50 puanlık düşüş.
+- **Toplama:** Sensör düşüşü (art arda iki ölçüm arasında en az 50 puan) ve "toplandı" butonu birleşik sayılır. İkisi eşleşme penceresi içindeyse tek toplamadır. `toplamalar` içinde durumlara göre dağılım (`dogrulandi`, `sensor`, `dogrulanmadi`) da verilir. Bkz. ["Toplandı" butonu](#toplandı-butonu).
+  - Turlar (verimlilik) yine sadece sensör ölçümlerinden kurulur.
 - **Taşma** (hedef ≤ %5):
   - `kutu_gun_orani_yuzde` **ana rakamdır**. Ölçümü olan (kutu, gün) çiftlerinin yüzde kaçında en az bir ölçüm %100'e ulaştı?
   - `tasma_suresi_orani_yuzde`: Kutular gözlenen sürenin yüzde kaçında taşmış hâldeydi? 2 saatten uzun ölçüm boşlukları bu hesaba katılmaz.
@@ -1127,7 +1131,7 @@ Dönem raporu: ölçüm ve toplama sayıları, taşma oranı, tur başına rota 
 ```json
 {"donem":{"gun":14,"baslangic":"2026-11-22T23:42:04","bitis":"2026-12-06T23:42:04"},"not":"Sanal kutuların (gercek = 0) verileri simülasyondur.",
  "olcumler":{"toplam":3057,"gercek":0,"sanal":3057},
- "toplamalar":{"toplam":78,"gercek":0,"sanal":78,"tanim":"Art arda iki ölçüm arasında en az 50 puan düşüş"},
+ "toplamalar":{"toplam":78,"gercek":0,"sanal":78,"dogrulandi":0,"sensor":78,"dogrulanmadi":0,"eslesme_dk":15,"tanim":"Sensör düşüşü (...) ve 'toplandı' butonu, 15 dk içindeyse tek toplama. ..."},
  "tasma":{"kutu_gun_orani_yuzde":8.73,"tasan_kutu_gun":11,"kutu_gun":126,"tasma_suresi_orani_yuzde":0.47,"hedef_yuzde":5,"hedefe_ulasildi":false,"tanim":"Kutu-gün: ölçümü olan (kutu, gün) çiftlerinin yüzde kaçında en az bir ölçüm ≥ %100. Süre: kutuların gözlenen sürenin yüzde kaçında taşmış olduğu."},
  "kutular":[
   {"kutu_id":"kutu1","gercek":1,"olcum_sayisi":0,"toplama_sayisi":0,"tasan_kutu_gun":0,"kutu_gun":0,"tasma_suresi_orani_yuzde":null},
