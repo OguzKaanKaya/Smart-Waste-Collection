@@ -94,7 +94,7 @@ Veritabanı:
 Sıra: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 9b (bulut) → 10 → 11
 
 ## 7. Şu anki durum
-Ayrıntılar README'de (API Referansı, kurulum, simülatör) ve commit mesajlarında. Burada sadece özet ve koddan çıkarılamayan notlar var.
+Ayrıntılar dokümanlarda ve commit mesajlarında: `README.md` (tanıtım, mimari), `docs/WEB_MOBIL.md` (ekranlar, uç nokta özeti ve referans, değer yazımları), `docs/YONETIM.md` (yerel kurulum, Railway, yedek, ESP32 anahtarı, simülatör, sunum listesi). Burada sadece özet ve koddan çıkarılamayan notlar var.
 
 **Tamamlanan aşamalar (hepsi test edildi ve commitlendi):**
 - **1–2:** FastAPI iskeleti, `ayarlar.py` (tüm sabitler tek yerde), SQLite tabloları (`db.py`).
@@ -136,7 +136,7 @@ Ayrıntılar README'de (API Referansı, kurulum, simülatör) ve commit mesajlar
   - Adres: https://api-production-c832bc00.up.railway.app. Sertifika Let's Encrypt, zincir ISRG Root X1'e çıkıyor (ESP32'ye X1 gömülecek).
   - Bulut testleri geçti: HTTPS GET'ler, 401/201, ölçüm zamanı İstanbul saati, restart sonrası veri kalıyor, yedek `/data/yedek`'te, yerelden `canli` buluta 9 kutuyu ekledi. Bellek ~64 MB (en çok 207 MB).
   - Oğuz SSH anahtarı ekledi. Bulutta `gecmis` çalıştırıldı (28 tur, 25 dolu, verimlilik %44,9). `kutu1`'e testte yazılan ölçüm silindi (`kutu1` "veri yok"). Sunucu UTC'deyken `simdi()` İstanbul saati veriyor. Yedek listeleme/indirme çalışıyor (`railway volume files --volume api-volume ...`).
-  - Canlı simülatör bulutta sürekli çalıştırılmaz (Oğuz'un kararı); veri güncel olmalıysa bulutta `gecmis` yeniden çalıştırılır. README'de "Bulut" bölümü ve "Sunumdan önce yapılacaklar" listesi var.
+  - Canlı simülatör bulutta sürekli çalıştırılmaz (Oğuz'un kararı); veri güncel olmalıysa bulutta `gecmis` yeniden çalıştırılır. `docs/YONETIM.md`'de "Bulut" bölümü ve "Sunumdan önce yapılacaklar" listesi var.
   - Git Bash'te Railway komutlarında `/data` gibi yollar için `MSYS_NO_PATHCONV=1` gerekli (yoksa `C:/Program Files/Git/data` olur).
   - `railway.json` (Config as Code) eskidi, 2027-01-01'e kadar çalışıyor. Sunum 28 Aralık 2026 olduğu için şimdilik taşınmadı; **sunumdan sonra gerekirse** `railway config migrate --lang py` ile taşınacak (değişkenler `unmanaged`, anahtar dosyaya girmemeli).
 
