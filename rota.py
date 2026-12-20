@@ -11,14 +11,13 @@
 #   verimlilik = (A - B) / A × 100   (süreye göre; mesafeye göre olanı da verilir). Hedef ≥ ROTA_VERIMLILIK_HEDEFI.
 #   Üçüncü bilgi: bütün kutular numara sırasıyla (kutu1 → kutu10).
 
-from datetime import datetime
-
 from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 
 from ayarlar import ARAC_HIZI_KMSA, ROTA_ARAMA_SURESI_SN, ROTA_VERIMLILIK_HEDEFI
 from db import kapilari_getir
 from durum import TOPLANMALI, kutulari_durumla_getir
 from yol_agi import matris
+from zaman import simdi
 
 OLCEK = 10  # OR-Tools tam sayı ister: süre desisaniye (0,1 sn) olarak verilir
 
@@ -161,7 +160,7 @@ def rota_hesapla():
 
     kapi = kapilar[bas]
     return {
-        "hesaplama_zamani": datetime.now().isoformat(timespec="seconds"),
+        "hesaplama_zamani": simdi().isoformat(timespec="seconds"),
         "yontem": m["yontem"],
         "uyarilar": uyarilar,
         "mesaj": None if toplanacak else "Toplanacak kutu yok, tur gerekmiyor",

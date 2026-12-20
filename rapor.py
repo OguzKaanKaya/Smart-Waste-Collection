@@ -37,6 +37,7 @@ from db import ilk_olcum_zamani, kapilari_getir, kutulari_son_olcumle_getir, olc
 from durum import TOPLANMALI, durum_hesapla
 from rota import en_iyi_tur, ozet, tur_toplami, yuvarla, yuzde
 from yol_agi import matris
+from zaman import simdi
 
 
 def _iso(an):
@@ -180,7 +181,7 @@ def _turlar(kutular, seriler, baslangic, bitis, detay):
 
 
 def rapor_hesapla(gun, detay=False):
-    bitis = datetime.now().replace(microsecond=0)
+    bitis = simdi().replace(microsecond=0)
     baslangic = bitis - timedelta(days=gun)
     bas = _iso(baslangic)
     kutular = kutulari_son_olcumle_getir()

@@ -1,5 +1,7 @@
 # Proje genelindeki ayarlar burada tek yerde tutulur.
 
+import os
+
 # Uyarı eşiği (%): doluluk bu değer ve üstündeyse kutu "toplanmalı" sayılır.
 ESIK = 70
 
@@ -16,8 +18,16 @@ OLCUM_ARALIGI_SN = 60
 # Toplama turlarının saatleri (simülatör kullanır): günde iki tur.
 TOPLAMA_SAATLERI = (8, 16)
 
-# SQLite veritabanı dosyası.
-DB_YOLU = "atik.db"
+# SQLite veritabanı dosyası. Bulutta ATIK_DB_YOLU ortam değişkeniyle kalıcı diske verilir (/data/atik.db).
+DB_YOLU = os.environ.get("ATIK_DB_YOLU", "atik.db")
+
+# Bütün zamanlar bu saat diliminde tutulur (sunucunun saat diliminden bağımsız). Bkz. zaman.py.
+SAAT_DILIMI = "Europe/Istanbul"
+
+# Günlük yedek (yedek.py): her gün bu saatten sonra (SAAT_DILIMI) veritabanının bir kopyası alınır,
+# veritabanının yanındaki "yedek" klasörüne yazılır, son YEDEK_SAYISI kopya tutulur.
+YEDEK_SAATI = 3
+YEDEK_SAYISI = 7
 
 # Kampüs sınırı (GeoJSON çokgen, koordinat sırası [boylam, enlem]). Sadece kutu konum kontrolü için.
 SINIR_DOSYASI = "kampus_siniri.geojson"

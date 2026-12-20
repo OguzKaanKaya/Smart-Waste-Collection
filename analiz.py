@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 
 from ayarlar import TASMA, TOPLAMA_DUSUSU
 from db import kutulari_son_olcumle_getir, olcumleri_getir
+from zaman import simdi
 
 GUN_ADLARI = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"]
 MAKS_OLCUM_ARALIGI = timedelta(hours=2)
@@ -31,7 +32,7 @@ GRUPLAMALAR = {
 
 
 def baslangic_zamani(gun):
-    return (datetime.now() - timedelta(days=gun)).isoformat(timespec="seconds")
+    return (simdi() - timedelta(days=gun)).isoformat(timespec="seconds")
 
 
 def kutulara_ayir(olcumler):

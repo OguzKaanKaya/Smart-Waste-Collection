@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 import calisma
+import yedek
 from anahtar import anahtar_hazirla, anahtar_kontrol
 from ayarlar import CORS_IZINLI
 from analiz import dolum_hizi_ozeti, ortalamalar
@@ -39,6 +40,7 @@ from konum import (
     kutu_konum_hatasi,
     sinir_geojson,
 )
+from zaman import simdi, yerele_cevir
 
 VARSAYILAN_GECMIS = timedelta(hours=24)
 VARSAYILAN_ANALIZ_GUN = 14
@@ -70,9 +72,13 @@ async def lifespan(app: FastAPI):
     konum_uyarilarini_yaz()
     degisince(konum_uyarilarini_yaz)
     calisma.baslat()  # sistem çalışma süresi kaydı
-    gorev = asyncio.create_task(calisma.kayit_dongusu())
+    gorevler = [
+        asyncio.create_task(calisma.kayit_dongusu()),
+        asyncio.create_task(yedek.yedek_dongusu()),  # günlük veritabanı yedeği
+    ]
     yield
-    gorev.cancel()
+    for gorev in gorevler:
+        gorev.cancel()
     calisma.bitir()
 
 
@@ -127,13 +133,6 @@ def konum_kontrol(hata):
 def konumlu_cevap(kayit):
     # Kutu veya kapı kaydı + en yakın yol bilgisi.
     return {**kayit, "en_yakin_yol": en_yakin_yol(kayit["enlem"], kayit["boylam"])}
-
-
-def yerel_saat(an):
-    # Saat dilimi verilmişse (ör. ...Z) yerel saate çevrilir; veritabanı yerel saat tutar.
-    if an.tzinfo is not None:
-        an = an.astimezone().replace(tzinfo=None)
-    return an
 
 
 @app.post("/olcum", status_code=201, dependencies=ANAHTARLI)
@@ -215,8 +214,8 @@ def uyarilar():
 def kutu_gecmisi(kutu_id: str, baslangic: datetime | None = None, bitis: datetime | None = None):
     # Varsayılan: son 24 saat. Ölçümler zaman sırasıyla (eşitlikte id) döner.
     kutu_kontrol(kutu_id)
-    bitis = yerel_saat(bitis) if bitis else datetime.now()
-    baslangic = yerel_saat(baslangic) if baslangic else bitis - VARSAYILAN_GECMIS
+    bitis = yerele_cevir(bitis) if bitis else simdi()
+    baslangic = yerele_cevir(baslangic) if baslangic else bitis - VARSAYILAN_GECMIS
     if baslangic > bitis:
         raise HTTPException(status_code=422, detail="baslangic, bitis'ten sonra olamaz")
     bas = baslangic.isoformat(timespec="seconds")

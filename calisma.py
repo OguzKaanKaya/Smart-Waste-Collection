@@ -10,13 +10,14 @@ from datetime import datetime
 
 from ayarlar import CALISMA_KAYIT_ARALIGI_SN
 from db import calisma_baslat, calisma_guncelle, calisma_kayitlari
+from zaman import simdi
 
 logger = logging.getLogger("uvicorn.error")
 _aktif_id = None  # bu API sürecinin kaydı
 
 
 def _simdi():
-    return datetime.now().isoformat(timespec="seconds")
+    return simdi().isoformat(timespec="seconds")
 
 
 def baslat():

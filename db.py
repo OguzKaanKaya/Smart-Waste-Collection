@@ -1,8 +1,8 @@
 import sqlite3
 from contextlib import closing
-from datetime import datetime
 
 from ayarlar import BASLANGIC_KAPILARI, DB_YOLU
+from zaman import simdi
 
 
 def baglanti():
@@ -202,8 +202,8 @@ def olcumleri_toplu_ekle(olcumler):
 
 
 def olcum_ekle(kutu_id, doluluk):
-    # Zamanı sunucu yazar: yerel saat, ISO formatı, saniye hassasiyeti.
-    zaman = datetime.now().isoformat(timespec="seconds")
+    # Zamanı sunucu yazar: İstanbul saati, ISO formatı, saniye hassasiyeti.
+    zaman = simdi().isoformat(timespec="seconds")
     with closing(baglanti()) as con, con:
         imlec = con.execute(
             "INSERT INTO olcum (kutu_id, doluluk, zaman) VALUES (?, ?, ?)",

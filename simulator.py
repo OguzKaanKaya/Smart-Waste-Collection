@@ -3,7 +3,10 @@
 #
 # Kullanım:
 #   python simulator.py gecmis  -> son 14 günün saatlik verisini doğrudan veritabanına yazar
-#   python simulator.py canli   -> API çalışırken, ESP32 gibi POST /olcum ile gerçek zamanlı gönderir
+#   python simulator.py canli   -> API çalışırken, ESP32 gibi POST /olcum ile gerçek zamanlı gönderir.
+#       Her şeyi API üzerinden yapar (eksik sanal kutuyu da POST /kutular ile ekler), bu yüzden
+#       --api ile buluttaki API'ye karşı da çalışır.
+#   Bulutta "gecmis": sunucunun içinde çalıştırılır (railway ssh -- python simulator.py gecmis).
 #       --aralik SN  gönderme aralığı (varsayılan: ayarlar.OLCUM_ARALIGI_SN; --hiz ile 5 sn)
 #       --hiz K      SADECE GÖSTERİM İÇİN: simülasyon saati K kat hızlı akar (60: 1 gerçek dk = 1 sim saati);
 #                    dolum ve otomatik turlar bu saate göre işler. Kayıt zamanını yine sunucu yazar,
@@ -30,6 +33,7 @@ from datetime import datetime, timedelta
 
 from anahtar import anahtar_oku
 from ayarlar import API_ANAHTARI_BASLIGI, API_ANAHTARI_DOSYASI, ESIK, OLCUM_ARALIGI_SN, TASMA, TOPLAMA_SAATLERI
+from zaman import simdi as zaman_simdi
 from db import (
     kutu_ekle,
     olcumleri_toplu_ekle,
@@ -115,7 +119,7 @@ def gecmis_uret():
     sanal_kutulari_kaydet()
     silinen = sanal_olcumleri_sil()  # tekrar çalışınca veri çoğalmasın
 
-    simdi = datetime.now()
+    simdi = zaman_simdi()
     bitis = simdi.replace(minute=0, second=0, microsecond=0)
     baslangic = bitis - timedelta(days=GECMIS_GUN)
 
@@ -187,6 +191,25 @@ def olcum_gonder(api, anahtar, kutu_id, doluluk):
         return False
 
 
+def sanal_kutulari_api_ile_kaydet(api, anahtar, mevcut):
+    # canli mod: veritabanında (yerel ya da bulut) olmayan sanal kutuları POST /kutular ile ekler.
+    # Var olan kutuya dokunulmaz (konumu API'den değiştirilmiş olabilir).
+    for kutu_id, enlem, boylam, _ in SANAL_KUTULAR:
+        if kutu_id in mevcut:
+            continue
+        numara = kutu_id.removeprefix("kutu")
+        govde = {"kutu_id": kutu_id, "ad": f"Sanal Kutu {numara}", "tur": "genel",
+                 "enlem": enlem, "boylam": boylam, "gercek": False}
+        try:
+            api_istek(api, "/kutular", govde, anahtar)
+            print(f"{kutu_id} API'ye eklendi.")
+        except urllib.error.HTTPError as hata:
+            if hata.code == 401:
+                raise AnahtarHatasi from hata
+            if hata.code != 409:  # 409: bu arada eklenmiş, sorun yok
+                sys.exit(f"{kutu_id} eklenemedi (HTTP {hata.code}): {hata.read().decode(errors='replace')}")
+
+
 def toplama_turu(api, anahtar, doluluklar, etiket, tur_tipi):
     # Doluluğu ESIK ve üstü kutular boşaltılır; boşaltılmış ölçüm POST /olcum ile gönderilir.
     # (Dolu ölçüm, turdan hemen önceki adımda zaten gönderilmiştir; böylece düşüş kayda geçer.
@@ -229,9 +252,11 @@ def canli(aralik, hiz, api, anahtar, otomatik_tur=True):
     # Kayıt zamanını sunucu yazar; hiz > 1 sadece gösterim içindir ve analizi bozar.
     if not anahtar:
         sys.exit(f"API anahtarı yok. --anahtar ile ver ya da API'yi bir kez başlat ({API_ANAHTARI_DOSYASI} oluşur).")
-    sanal_kutulari_kaydet()
     try:
         son = {k["kutu_id"]: k["doluluk"] for k in api_istek(api, "/kutular")}
+        sanal_kutulari_api_ile_kaydet(api, anahtar, son)
+    except AnahtarHatasi:
+        sys.exit(f"API anahtarı kabul edilmedi (401). Simülatörün anahtarı, {api} adresindeki API'nin anahtarıyla aynı olmalı.")
     except (urllib.error.URLError, OSError) as hata:
         sys.exit(f"API'ye ulaşılamadı ({api}): {hata}\nÖnce API'yi başlat: uvicorn main:app")
     doluluklar = {}
@@ -249,7 +274,7 @@ def canli(aralik, hiz, api, anahtar, otomatik_tur=True):
     tur_istegi = threading.Event()
     threading.Thread(target=klavye_dinle, args=(tur_istegi,), daemon=True).start()
 
-    gercek_baslangic = datetime.now()
+    gercek_baslangic = zaman_simdi()
 
     def sim_saati(gercek):
         return gercek_baslangic + (gercek - gercek_baslangic) * hiz
@@ -259,7 +284,7 @@ def canli(aralik, hiz, api, anahtar, otomatik_tur=True):
         while True:
             elle = bekle(tur_istegi, aralik)
             tur_istegi.clear()
-            simdi = datetime.now()
+            simdi = zaman_simdi()
             simdi_sim = sim_saati(simdi)
             if hiz != 1:
                 etiket = f"[Sim {GUN_KISALTMALARI[simdi_sim.weekday()]} {simdi_sim:%H:%M}]"
