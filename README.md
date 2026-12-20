@@ -274,7 +274,7 @@ Kod yerel klasörden değil GitHub'dan alınır. Bu yüzden git'te olmayan dosya
 
 | Adım | Kapsam | Durum |
 |---|---|---|
-| 1 | Ayarlar (`/ayarlar`) | yapılacak |
+| 1 | Ayarlar (`/ayarlar`) | **yayında** |
 | 2 | Giriş ve roller (`/giris`, `/ben`, `/kullanicilar`). **Uygulama anahtarı kaldırılır.** | yapılacak |
 | 3 | Kutu düzenleme, pasif yapma | yapılacak |
 | 4 | "Toplandı" butonu, `/toplamalar` | yapılacak |
@@ -343,7 +343,10 @@ Kullanıcılar silinmez, pasif yapılır. Böylece kimin hangi toplamayı bildir
 {"esik": 70, "tur_saatleri": [8, 16], "toplama_eslesme_dk": 15, "guncelleme": "2026-12-21T10:00:00", "guncelleyen": "oguz"}
 ```
 
-`PUT /ayarlar` (yönetici). Gövdedeki alanların hepsi isteğe bağlı, sadece gönderilen değişir:
+`PUT /ayarlar` (yönetici). Gövdedeki alanların hepsi isteğe bağlı, sadece gönderilen değişir. Boş gövde → 422.
+
+> **Geçiş:** 2. adım yayınlanana kadar `PUT /ayarlar` mevcut anahtarlardan biriyle (`X-API-Key`) çalışır. 2. adımda yönetici token'ı ister.
+
 
 | Alan | Kural |
 |---|---|
@@ -480,11 +483,11 @@ CORS açık.
 
 | Durum | Anlamı |
 |---|---|
-| `toplanmalı` | Doluluk **%70 veya üstü**. Toplayıcılar uyarılır. |
-| `normal` | Doluluk %70'in altında. |
+| `toplanmalı` | Doluluk **eşik (varsayılan %70) veya üstü**. Toplayıcılar uyarılır. |
+| `normal` | Doluluk eşiğin altında. |
 | `veri yok` | Kutudan henüz hiç ölçüm gelmedi. |
 
-Not: Tam %70 de `toplanmalı` sayılır.
+Not: Tam eşik değeri de `toplanmalı` sayılır. Eşik ve tur saatleri veritabanındaki ayarlardadır, yönetici değiştirebilir (`GET`/`PUT /ayarlar`). Aşağıdaki örneklerde varsayılan %70 kullanıldı.
 
 **Kutular:** `kutu1` gerçek kutudur (`gercek: 1`). `kutu2`–`kutu10` sanal kutulardır (`gercek: 0`), verileri simülasyondur.
 
@@ -623,7 +626,7 @@ Tüm kutuları son ölçümleri ve durumlarıyla birlikte listeler. Harita ve an
 
 ### GET /uyarilar
 
-Sadece `toplanmalı` durumundaki kutuları (son ölçümü %70 veya üstü) listeler. Alanlar `/kutular` ile aynıdır. Uyarı yoksa boş liste (`[]`) döner.
+Sadece `toplanmalı` durumundaki kutuları (son ölçümü eşik veya üstü) listeler. Alanlar `/kutular` ile aynıdır. Uyarı yoksa boş liste (`[]`) döner.
 
 **Parametreler:** Yok.
 
@@ -978,7 +981,7 @@ Aynı uyarılar API açılırken ve yol dosyası değişince terminale de yazıl
 
 ### GET /rota
 
-Toplama aracının rotası: Araç bir kapıdan girer, **toplanmalı** kutuları (son ölçümü %70 veya üstü) toplar, **aynı kapıdan** çıkar. Rota her istekte yeniden hesaplanır.
+Toplama aracının rotası: Araç bir kapıdan girer, **toplanmalı** kutuları (son ölçümü eşik veya üstü) toplar, **aynı kapıdan** çıkar. Rota her istekte yeniden hesaplanır.
 
 Nasıl hesaplanır:
 - Süre, mesafe ve çizgi gerçek kampüs yollarından gelir (bkz. `GET /yol-agi`). Araç hızı 20 km/sa.
@@ -1039,6 +1042,8 @@ Nasıl hesaplanır:
 ---
 
 ### GET /rapor
+
+> Rapor **güncel ayarlarla** hesaplanır: `ayarlar` alanında kullanılan eşik ve tur saatleri yazar, `turlar` içinde de `esik` ve `tur_saatleri` vardır. Ayar değişirse eski turlar da yeni ayarlara göre yeniden kurulur.
 
 Dönem raporu: ölçüm ve toplama sayıları, taşma oranı, tur başına rota verimliliği ve sistem çalışma süresi. Çevresel ve ekonomik hesabı diğer ekip üyeleri yapacak; bu uç nokta onlara rakamları sağlar. Sanal kutuların verileri simülasyondur.
 
@@ -1124,7 +1129,7 @@ python simulator.py canli
 
 Gönderme aralığı `ayarlar.OLCUM_ARALIGI_SN` (60 sn). Toplama turları 08:00 ve 16:00'da yapılır. İsteğe bağlı parametreler: `--aralik SN`, `--api URL`, `--anahtar ANAHTAR`, `--otomatik-tur acik|kapali`. Anahtar verilmezse ESP32 anahtarı kullanılır: `ATIK_ESP32_ANAHTARI` ortam değişkeni, yoksa `api_anahtari_esp32.txt`. Anahtar kabul edilmezse (401) simülatör bunu yazıp durur.
 
-Çalışırken **`t` + Enter** ile hemen bir toplama turu yapılır. %70 ve üstü kutular boşalır, terminalde `TOPLAMA (elle): kutu3 %87 → %2` gibi satırlar çıkar.
+Çalışırken **`t` + Enter** ile hemen bir toplama turu yapılır. Eşik (ayarlardan) ve üstü kutular boşalır, terminalde `TOPLAMA (elle): kutu3 %87 → %2` gibi satırlar çıkar.
 
 ### Sunum gösterimi (`--hiz`)
 

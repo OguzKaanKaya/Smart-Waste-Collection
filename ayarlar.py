@@ -2,8 +2,14 @@
 
 import os
 
+# Eşik, tur saatleri ve toplama eşleşme penceresi veritabanındaki "ayar" tablosunda tutulur
+# (GET/PUT /ayarlar, sadece yönetici değiştirir). Buradaki değerler SADECE ilk kurulumda yazılır.
 # Uyarı eşiği (%): doluluk bu değer ve üstündeyse kutu "toplanmalı" sayılır.
-ESIK = 70
+BASLANGIC_ESIK = 70
+# Toplama turlarının saatleri: günde iki tur.
+BASLANGIC_TUR_SAATLERI = (8, 16)
+# "Toplandı" butonu ile sensör düşüşü bu kadar dakika içindeyse (önce ya da sonra) tek toplama sayılır.
+BASLANGIC_TOPLAMA_ESLESME_DK = 15
 
 # Taşma (%): doluluk bu değere ulaşınca kutu taşmış sayılır.
 TASMA = 100
@@ -14,9 +20,6 @@ TOPLAMA_DUSUSU = 50
 # Ölçüm gönderme aralığı (saniye). Simülatörün canlı modu gerçek hızda bu aralıkla gönderir.
 # ESP32'nin gönderme aralığı belli olunca onunla eşitlenecek.
 OLCUM_ARALIGI_SN = 60
-
-# Toplama turlarının saatleri (simülatör kullanır): günde iki tur.
-TOPLAMA_SAATLERI = (8, 16)
 
 # SQLite veritabanı dosyası. Bulutta ATIK_DB_YOLU ortam değişkeniyle kalıcı diske verilir (/data/atik.db).
 DB_YOLU = os.environ.get("ATIK_DB_YOLU", "atik.db")

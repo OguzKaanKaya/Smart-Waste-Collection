@@ -1,7 +1,14 @@
+import json
 import sqlite3
 from contextlib import closing
 
-from ayarlar import BASLANGIC_KAPILARI, DB_YOLU
+from ayarlar import (
+    BASLANGIC_ESIK,
+    BASLANGIC_KAPILARI,
+    BASLANGIC_TOPLAMA_ESLESME_DK,
+    BASLANGIC_TUR_SAATLERI,
+    DB_YOLU,
+)
 from zaman import simdi
 
 
@@ -50,6 +57,21 @@ def tablolari_olustur():
                 son        TEXT NOT NULL
             )
         """)
+        # Sistem ayarları (tek satır). Başlangıç değerleri sadece ilk kurulumda yazılır.
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS ayar (
+                id                  INTEGER PRIMARY KEY CHECK (id = 1),
+                esik                INTEGER NOT NULL CHECK (esik BETWEEN 1 AND 100),
+                tur_saatleri        TEXT NOT NULL,   -- JSON liste, ör. [8, 16]
+                toplama_eslesme_dk  INTEGER NOT NULL CHECK (toplama_eslesme_dk BETWEEN 1 AND 120),
+                guncelleme          TEXT,
+                guncelleyen         TEXT
+            )
+        """)
+        con.execute(
+            "INSERT OR IGNORE INTO ayar (id, esik, tur_saatleri, toplama_eslesme_dk) VALUES (1, ?, ?, ?)",
+            (BASLANGIC_ESIK, json.dumps(list(BASLANGIC_TUR_SAATLERI)), BASLANGIC_TOPLAMA_ESLESME_DK),
+        )
         # Prototipteki tek gerçek kutu.
         # Koordinat kesin (Oğuz onayladı): kampüs içinde, Yol 23 kenarında. Değişirse PUT /kutular/kutu1.
         con.execute("""
@@ -61,6 +83,30 @@ def tablolari_olustur():
             "INSERT OR IGNORE INTO kapi (kapi_id, ad, enlem, boylam) VALUES (?, ?, ?, ?)",
             BASLANGIC_KAPILARI,
         )
+
+
+def ayarlari_getir():
+    # {"esik", "tur_saatleri" (liste), "toplama_eslesme_dk", "guncelleme", "guncelleyen"}
+    with closing(baglanti()) as con:
+        satir = con.execute(
+            "SELECT esik, tur_saatleri, toplama_eslesme_dk, guncelleme, guncelleyen FROM ayar WHERE id = 1"
+        ).fetchone()
+    ayar = dict(satir)
+    ayar["tur_saatleri"] = json.loads(ayar["tur_saatleri"])
+    return ayar
+
+
+def ayarlari_guncelle(degisiklikler, guncelleyen):
+    # degisiklikler: esik / tur_saatleri / toplama_eslesme_dk alanlarından gönderilenler (doğrulanmış).
+    alanlar = {k: (json.dumps(v) if k == "tur_saatleri" else v) for k, v in degisiklikler.items()}
+    alanlar["guncelleme"] = simdi().isoformat(timespec="seconds")
+    alanlar["guncelleyen"] = guncelleyen
+    with closing(baglanti()) as con, con:
+        con.execute(
+            "UPDATE ayar SET " + ", ".join(f"{k} = ?" for k in alanlar) + " WHERE id = 1",
+            list(alanlar.values()),
+        )
+    return ayarlari_getir()
 
 
 def kutu_var_mi(kutu_id):

@@ -18,7 +18,8 @@
 #
 # Kurallar:
 #   - Kutular farklı hızda dolar; hız saate (öğlen hızlı, gece yavaş) ve güne (hafta sonu yavaş) göre değişir.
-#   - Günde iki toplama turu (ayarlar.TOPLAMA_SAATLERI): turda doluluğu ESIK ve üstü olan kutular boşalır.
+#   - Toplama turları (tur saatleri ve eşik veritabanındaki ayarlardan): turda doluluğu eşik ve üstü olan kutular boşalır.
+#     gecmis: ayarları veritabanından okur. canli: her adımda GET /ayarlar ile alır.
 #   - Turlar arasında hızlı dolan kutu TASMA (%100) değerine ulaşabilir (taşma); doluluk 100'de kalır.
 
 import argparse
@@ -32,9 +33,17 @@ import urllib.request
 from datetime import datetime, timedelta
 
 from anahtar import anahtar_oku
-from ayarlar import API_ANAHTARI_BASLIGI, API_ANAHTARLARI, ESIK, OLCUM_ARALIGI_SN, TASMA, TOPLAMA_SAATLERI
+from ayarlar import (
+    API_ANAHTARI_BASLIGI,
+    API_ANAHTARLARI,
+    BASLANGIC_ESIK,
+    BASLANGIC_TUR_SAATLERI,
+    OLCUM_ARALIGI_SN,
+    TASMA,
+)
 from zaman import simdi as zaman_simdi
 from db import (
+    ayarlari_getir,
     kutu_ekle,
     olcumleri_toplu_ekle,
     sanal_olcumleri_sil,
@@ -119,6 +128,8 @@ def gecmis_uret():
     sanal_kutulari_kaydet()
     silinen = sanal_olcumleri_sil()  # tekrar çalışınca veri çoğalmasın
 
+    ayar = ayarlari_getir()
+    esik, tur_saatleri = ayar["esik"], ayar["tur_saatleri"]
     simdi = zaman_simdi()
     bitis = simdi.replace(minute=0, second=0, microsecond=0)
     baslangic = bitis - timedelta(days=GECMIS_GUN)
@@ -138,7 +149,7 @@ def gecmis_uret():
             if doluluk >= TASMA and onceki < TASMA:
                 tasma_sayisi += 1
             toplama_ani = an + TOPLAMA_GECIKMESI
-            if an.hour in TOPLAMA_SAATLERI and doluluk >= ESIK and toplama_ani <= simdi:
+            if an.hour in tur_saatleri and doluluk >= esik and toplama_ani <= simdi:
                 doluluk = bosaltilmis_doluluk()
                 olcumler.append((kutu_id, round(doluluk, 1), zaman_yazi(toplama_ani)))
                 toplama_sayisi += 1
@@ -149,11 +160,11 @@ def gecmis_uret():
     print(f"Yazılan ölçüm: {len(olcumler)}, toplama: {toplama_sayisi}, taşma olayı: {tasma_sayisi}")
 
 
-def tur_gecti_mi(onceki, simdi):
+def tur_gecti_mi(onceki, simdi, tur_saatleri):
     # (onceki, simdi] aralığında bir toplama turu saati var mı? Aradaki tüm günlere bakılır.
     gun = onceki.date()
     while gun <= simdi.date():
-        for saat in TOPLAMA_SAATLERI:
+        for saat in tur_saatleri:
             tur = datetime(gun.year, gun.month, gun.day, saat)
             if onceki < tur <= simdi:
                 return True
@@ -210,20 +221,29 @@ def sanal_kutulari_api_ile_kaydet(api, anahtar, mevcut):
                 sys.exit(f"{kutu_id} eklenemedi (HTTP {hata.code}): {hata.read().decode(errors='replace')}")
 
 
-def toplama_turu(api, anahtar, doluluklar, etiket, tur_tipi):
-    # Doluluğu ESIK ve üstü kutular boşaltılır; boşaltılmış ölçüm POST /olcum ile gönderilir.
+def api_ayarlari(api):
+    # Eşik ve tur saatleri API'den (GET /ayarlar). Alınamazsa (ör. eski API) başlangıç değerleri.
+    try:
+        ayar = api_istek(api, "/ayarlar")
+        return ayar["esik"], ayar["tur_saatleri"]
+    except (urllib.error.URLError, OSError, KeyError, ValueError):
+        return BASLANGIC_ESIK, list(BASLANGIC_TUR_SAATLERI)
+
+
+def toplama_turu(api, anahtar, doluluklar, etiket, tur_tipi, esik):
+    # Doluluğu eşik ve üstü kutular boşaltılır; boşaltılmış ölçüm POST /olcum ile gönderilir.
     # (Dolu ölçüm, turdan hemen önceki adımda zaten gönderilmiştir; böylece düşüş kayda geçer.
     # Aynı saniyeye düşerse "son ölçüm" eşitlikte büyük id'ye baktığı için boşaltılmış değer olur.)
     toplanan = 0
     for kutu_id, d in doluluklar.items():
-        if d >= ESIK:
+        if d >= esik:
             yeni = bosaltilmis_doluluk()
             olcum_gonder(api, anahtar, kutu_id, yeni)
             print(f"{etiket} TOPLAMA ({tur_tipi}): {kutu_id} %{d:.0f} → %{yeni:.0f}")
             doluluklar[kutu_id] = yeni
             toplanan += 1
     if toplanan == 0:
-        print(f"{etiket} TOPLAMA ({tur_tipi}): %{ESIK} ve üstü kutu yok")
+        print(f"{etiket} TOPLAMA ({tur_tipi}): %{esik} ve üstü kutu yok")
 
 
 def klavye_dinle(tur_istegi):
@@ -248,7 +268,7 @@ def bekle(olay, sure):
 def canli(aralik, hiz, api, anahtar, otomatik_tur=True):
     # Her "aralik" saniyede (ya da "t" + Enter ile hemen) dolum eklenir ve POST /olcum ile gönderilir.
     # Simülasyon saati: başlangıçta gerçek saatle aynı, "hiz" kat hızlı akar (hiz=1: gerçek saat).
-    # Dolumdaki saat/gün etkisi ve otomatik turlar (TOPLAMA_SAATLERI) bu saate göre işler.
+    # Dolumdaki saat/gün etkisi ve otomatik turlar (ayarlardaki tur saatleri) bu saate göre işler.
     # Kayıt zamanını sunucu yazar; hiz > 1 sadece gösterim içindir ve analizi bozar.
     if not anahtar:
         sys.exit(f"API anahtarı yok. --anahtar ile ver ya da API'yi bir kez başlat ({API_ANAHTARLARI['esp32'][1]} oluşur).")
@@ -264,7 +284,8 @@ def canli(aralik, hiz, api, anahtar, otomatik_tur=True):
         d = son.get(kutu_id)
         doluluklar[kutu_id] = d if d is not None else random.uniform(0, 40)
 
-    otomatik_yazi = "açık (" + ", ".join(f"{s:02d}:00" for s in TOPLAMA_SAATLERI) + ")" if otomatik_tur else "kapalı"
+    esik, tur_saatleri = api_ayarlari(api)
+    otomatik_yazi = "açık (" + ", ".join(f"{s:02d}:00" for s in tur_saatleri) + ")" if otomatik_tur else "kapalı"
     print(f"Canlı mod: {api} adresine her {aralik:g} sn'de ölçüm, hız x{hiz:g}, otomatik tur {otomatik_yazi}.")
     print("Elle toplama turu için: t + Enter. Durdurmak için: Ctrl+C.")
     if hiz != 1:
@@ -298,10 +319,12 @@ def canli(aralik, hiz, api, anahtar, otomatik_tur=True):
                 doluluklar[kutu_id] = d
             print(f"{etiket} " + " ".join(f"{k}:{v:.0f}" for k, v in doluluklar.items()))
 
-            # Sonra tur (elle istenmişse ya da sim saatinde tur saati geçildiyse; ikisi birden ise tek tur)
-            otomatik = otomatik_tur and tur_gecti_mi(onceki_sim, simdi_sim)
+            # Sonra tur (elle istenmişse ya da sim saatinde tur saati geçildiyse; ikisi birden ise tek tur).
+            # Ayarlar her adımda yeniden alınır (yönetici panelden değiştirmiş olabilir).
+            esik, tur_saatleri = api_ayarlari(api)
+            otomatik = otomatik_tur and tur_gecti_mi(onceki_sim, simdi_sim, tur_saatleri)
             if elle or otomatik:
-                toplama_turu(api, anahtar, doluluklar, etiket, "elle" if elle else "otomatik")
+                toplama_turu(api, anahtar, doluluklar, etiket, "elle" if elle else "otomatik", esik)
             onceki_sim = simdi_sim
     except KeyboardInterrupt:
         print("Canlı mod durduruldu.")

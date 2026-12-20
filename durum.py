@@ -1,23 +1,24 @@
-# Kutu durumu tek yerde hesaplanır: /kutular, /uyarilar ve ileride rota bunu kullanır.
+# Kutu durumu tek yerde hesaplanır: /kutular, /uyarilar, rota ve rapor bunu kullanır.
+# Eşik veritabanındaki ayarlardan gelir (GET/PUT /ayarlar).
 
-from ayarlar import ESIK
-from db import kutulari_son_olcumle_getir
+from db import ayarlari_getir, kutulari_son_olcumle_getir
 
 TOPLANMALI = "toplanmalı"
 NORMAL = "normal"
 VERI_YOK = "veri yok"
 
 
-def durum_hesapla(doluluk):
+def durum_hesapla(doluluk, esik):
     if doluluk is None:
         return VERI_YOK
-    if doluluk >= ESIK:
+    if doluluk >= esik:
         return TOPLANMALI
     return NORMAL
 
 
 def kutulari_durumla_getir():
+    esik = ayarlari_getir()["esik"]
     kutular = kutulari_son_olcumle_getir()
     for kutu in kutular:
-        kutu["durum"] = durum_hesapla(kutu["doluluk"])
+        kutu["durum"] = durum_hesapla(kutu["doluluk"], esik)
     return kutular

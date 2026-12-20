@@ -7,7 +7,9 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from typing import Annotated
+
+from pydantic import BaseModel, Field, field_validator
 
 import calisma
 import yedek
@@ -15,6 +17,8 @@ from anahtar import anahtar_hazirla, anahtar_kontrol
 from ayarlar import CORS_IZINLI
 from analiz import dolum_hizi_ozeti, ortalamalar
 from db import (
+    ayarlari_getir,
+    ayarlari_guncelle,
     kapi_getir,
     kapi_konum_guncelle,
     kapilari_getir,
@@ -116,6 +120,20 @@ class KutuGiris(KonumGiris):
     gercek: bool = False
 
 
+class AyarGiris(BaseModel):
+    # Hepsi isteğe bağlı; sadece gönderilenler değişir.
+    esik: int | None = Field(None, ge=1, le=100)
+    tur_saatleri: list[Annotated[int, Field(ge=0, le=23)]] | None = Field(None, min_length=1, max_length=6)
+    toplama_eslesme_dk: int | None = Field(None, ge=1, le=120)
+
+    @field_validator("tur_saatleri")
+    @classmethod
+    def saatler_farkli(cls, saatler):
+        if saatler is not None and len(set(saatler)) != len(saatler):
+            raise ValueError("Tur saatleri birbirinden farklı olmalı")
+        return sorted(saatler) if saatler is not None else None
+
+
 @app.get("/")
 def kok():
     return {"durum": "çalışıyor"}
@@ -140,6 +158,21 @@ def konumlu_cevap(kayit):
 def olcum_al(giris: OlcumGiris):
     kutu_kontrol(giris.kutu_id)
     return olcum_ekle(giris.kutu_id, giris.doluluk)
+
+
+@app.get("/ayarlar")
+def ayarlar_ucu():
+    # Eşik, tur saatleri, toplama eşleşme penceresi. Giriş gerekmez.
+    return ayarlari_getir()
+
+
+@app.put("/ayarlar", dependencies=ANAHTARLI)
+def ayarlar_guncelle_ucu(giris: AyarGiris):
+    # Sadece gönderilen alanlar değişir. (2. adımda: sadece yönetici.)
+    degisiklikler = giris.model_dump(exclude_none=True)
+    if not degisiklikler:
+        raise HTTPException(status_code=422, detail="En az bir alan gönderilmeli: esik, tur_saatleri, toplama_eslesme_dk")
+    return ayarlari_guncelle(degisiklikler, None)
 
 
 @app.get("/kutular")

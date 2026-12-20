@@ -44,7 +44,7 @@ Bu dosya, Claude Code için proje bağlamıdır. Önceki sohbetin özeti; API'yi
 ## 3. Verilen kararlar
 - Prototipte **1 gerçek kutu**, tür: **genel atık** (afişte 4 tür var ama prototip tek).
 - Rota ve analiz için diğer kutular **sahte (sanal) veriyle simüle edilecek**. Veritabanında her kutu `gercek` / `sanal` diye işaretlenecek. Raporda sahte kutuların simülasyon olduğu belirtilecek.
-- **Uyarı eşiği: %70.** Doluluk %70 ve üstü olunca kutu "toplanmalı" durumuna geçer ve toplayıcılar uyarılır. Eşik kodda tek bir sabitte tutulacak.
+- **Uyarı eşiği: %70 (varsayılan).** Doluluk eşik ve üstü olunca kutu "toplanmalı" durumuna geçer ve toplayıcılar uyarılır. **9c'den itibaren** eşik, tur saatleri ve toplama eşleşme penceresi veritabanındaki `ayar` tablosunda (`GET`/`PUT /ayarlar`, sadece yönetici); `ayarlar.py`'deki `BASLANGIC_*` değerleri sadece ilk kurulumda yazılır. Ayar geçmişi tutulmaz, rapor güncel ayarlarla hesaplanır ve bunu yazar.
 - Teknoloji: **Python, FastAPI, SQLite**. Rota için OR-Tools.
 - ~~Rota mesafesi ilk sürümde kuş uçuşu (Haversine).~~ **Değişti (Aşama 7):** Rota "Google Maps mantığında", gerçek kampüs yollarında ve **süreye göre** optimize edilir. Mesafe de verilir, rota her istekte yeniden hesaplanır, yol çizgisi (koordinat listesi) döner. Yol ağı kurulamazsa ya da bir kutuya yol bulunamazsa kuş uçuşuna dönülür ve cevapta belirtilir.
 - **Yol ağı:** OSMnx kullanılmıyor (OSM'de kampüs içi yollar eksikti). Oğuz'un geojson.io'da düzenlediği `kampus_yollari.geojson` kullanılır. 32 yol, ~3,5 km, hepsi `highway=service`, hepsi çift yönlü, her yolda `yol_no` ve `ad` ("Yol 7"). Raporlarda ve uyarılarda yollar **bu numarayla** anılır. Ağ her açılışta dosyadan kurulur; dosya değişince yeniden okunur. Yollar sınırda kesilmez, dosyadaki hâli kullanılır. Araç **bütün yollara ulaşabilmeli**; depodan (kapıdan) ulaşılamayan yol varsa uyarı verilir (7b).
@@ -58,6 +58,7 @@ Bu dosya, Claude Code için proje bağlamıdır. Önceki sohbetin özeti; API'yi
 - Taşma oranı: ana rakam kutu-gün oranı, ikinci rakam taşmada geçen süre oranı.
 - Çalışma süresi: API "çalışıyorum" kaydı (dakikada bir) ve gerçek kutunun veri sürekliliği.
 - **Güvenlik (Aşama 9):** POST/PUT API anahtarı ister (`X-API-Key`), GET'ler açık. **İki bağımsız anahtar** (Oğuz'un kararı): ESP32 anahtarı (mekatronik ekip + simülatör) ve uygulama anahtarı (web/mobil ekip); ikisi de yazmada geçerli, biri değişince diğeri etkilenmez. Anahtarlar git'e girmez; web/mobil uygulamada `.env` gibi git'e girmeyen dosyada tutulur. CORS geliştirme boyunca herkese açık (`"*"`).
+- **Aşama 9c kararları (Oğuz, 2026-12-20):** mevcut GET'ler açık, sadece yeni yönetici uç noktaları giriş ister. Roller: yönetici, toplayıcı. Token 7 gün. Uygulama anahtarı 2. adımda kalkar (**yayından önce Oğuz'a haber ver**, ekibe söyleyecek); ESP32 anahtarı kalır. İlk yönetici: Oğuz kendi terminalinde komutla oluşturacak (şifre ekrana yalnız onda düşsün). Kutu türleri sabit: `genel`, `geri_donusum`, `organik`, `cam_metal`. Silme = pasif yapma. "Toplandı" + sensör düşüşü eşleşme penceresi DB ayarında (15 dk). Öneriler kabul: giriş deneme sınırı, pasif kutuyu geri açma, panelden elle tur, hızlı simülasyonun 2 saatte durması. Plan ve uç nokta taslağı README'de.
 - **Prototip bağlantısı:** ESP32 Wi-Fi ile telefona (hotspot), telefon 4G/5G ile buluta bağlanır. Analiz ve rota bulutta. Yapay zekâ ve güneş enerjisi kapsam dışı.
 
 ## 4. Açık kararlar (ekiple konuşulacak)
@@ -119,7 +120,8 @@ Ayrıntılar README'de (API Referansı, kurulum, simülatör) ve commit mesajlar
 - Aşama 10 için: kısa aralıklı ölçümlerde sensör gürültüsü dolum hızını şişirebilir (9 sn arayla %45,5 → %46 = 200 puan/saat). ESP32 bağlanınca kontrol edilmeli. Mesafe (cm) → yüzde dönüşümünü ESP32 yapacak.
 - Simülatör: `canli` kutuları API ile ekler (buluta karşı çalışır); `gecmis` DB'ye doğrudan yazar, bulutta `railway ssh` ile çalıştırılır.
 
-**9b tamamlandı (Railway Hobby).** **Sıradaki iş:** Aşama 10 (ESP32 → telefon hotspot'u → 4G/5G → bulut). **Sunum: 28 Aralık 2026.**
+**9b tamamlandı (Railway Hobby).** **Sıradaki iş: Aşama 9c** (web/mobil için giriş, roller, toplandı, ayarlar, simülatör yönetimi), adımlar: 0 taslak ✅, 1 ayarlar ✅, 2 giriş/roller, 3 kutu düzenleme/pasif, 4 toplandı, 5 simülatör. Sonra Aşama 10 (ESP32, mekatronik ekipten bilgi bekleniyor). **Sunum: 28 Aralık 2026.**
+- 9c-1 (ayarlar): `ayar` tablosu, `GET /ayarlar` (açık), `PUT /ayarlar` (geçici olarak `X-API-Key`; 2. adımda yönetici). durum/rota/rapor/simülatör ayarları DB'den okur, CLI `canli` her adımda `GET /ayarlar`. Testler: 11 doğrulama hatası 422, anahtarsız 401, eşik 30 → uyarı 1→7 ve rota 7 durak, tur saatleri [8,12,16] → rapor 28→42 tur, gecmis DB ayarıyla (tur 10, eşik 60) toplamalar 10:10'da. Yayından önce bulut yedeği `yedek/bulut-9c-oncesi.db` (yerelde, git'te yok).
 - Railway kuralları (Oğuz): SQLite kalıcı diskte (volume), API anahtarı Railway ortam değişkeninde (repoda değil), serverless/uyku modu **kapalı**, Railway'in ücretli AI asistanı (Agent) **kullanılmayacak**. Kurulum CLI ile (Oğuz `railway login` yaptı). Harcama limitini Oğuz ayarladı.
 - Onaylanan kod işleri: saat dilimi kodda `Europe/Istanbul`, simülatörün bulut veritabanına yazabilmesi, günlük yedek.
 - 9b durumu (2026-12-20):

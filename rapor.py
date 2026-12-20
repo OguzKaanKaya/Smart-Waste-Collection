@@ -6,7 +6,8 @@
 #   - kutu-gün oranı (ana rakam): ölçümü olan (kutu, gün) çiftlerinin yüzde kaçında en az bir ölçüm ≥ TASMA
 #   - taşma süresi oranı: kutuların gözlenen sürenin yüzde kaçında taşmış olduğu
 #     (art arda iki ölçüm arası, ilk ölçüm ≥ TASMA ise taşma sayılır; MAKS_OLCUM_ARALIGI'ndan uzun boşluklar sayılmaz)
-# Turlar: veritabanında tur kaydı yok; dönemdeki planlı tur saatlerinden (TOPLAMA_SAATLERI) yeniden kurulur.
+# Turlar: veritabanında tur kaydı yok; dönemdeki planlı tur saatlerinden (ayar tablosu) yeniden kurulur.
+#   Eşik ve tur saatleri GÜNCEL ayarlardan alınır (ayar geçmişi tutulmuyor); raporda bu not yazar.
 #   - Her tur için kutunun durumu: tur anına kadar (dahil) son ölçüm. O ölçüm tam tur anında yazılmış bir
 #     toplama düşüşüyse (simülatör turda önce dolu, sonra boşaltılmış ölçüm gönderir) ondan önceki ölçüm alınır.
 #   - Toplanmalı kutu yoksa "boş tur". Ortalama verimlilik sadece dolu turlardan hesaplanır, boş tur sayısı ayrıca verilir.
@@ -30,10 +31,9 @@ from ayarlar import (
     TASMA,
     TASMA_HEDEFI,
     TOPLAMA_DUSUSU,
-    TOPLAMA_SAATLERI,
 )
 from calisma import calisma_orani
-from db import ilk_olcum_zamani, kapilari_getir, kutulari_son_olcumle_getir, olcumleri_getir
+from db import ayarlari_getir, ilk_olcum_zamani, kapilari_getir, kutulari_son_olcumle_getir, olcumleri_getir
 from durum import TOPLANMALI, durum_hesapla
 from rota import en_iyi_tur, ozet, tur_toplami, yuvarla, yuzde
 from yol_agi import matris
@@ -48,11 +48,11 @@ def _oran(pay, payda):
     return round(pay / payda * 100, 2) if payda else None
 
 
-def tur_zamanlari(baslangic, bitis):
+def tur_zamanlari(baslangic, bitis, tur_saatleri):
     # (baslangic, bitis] aralığındaki planlı tur anları
     zamanlar, gun = [], baslangic.date()
     while gun <= bitis.date():
-        for saat in TOPLAMA_SAATLERI:
+        for saat in tur_saatleri:
             an = datetime.combine(gun, time(saat))
             if baslangic < an <= bitis:
                 zamanlar.append(an)
@@ -106,7 +106,7 @@ def _veri_surekliligi(kutu_id, seri, baslangic, bitis):
             "sure_yuzde": _oran(len(dolu), dilim_sayisi)}
 
 
-def _turlar(kutular, seriler, baslangic, bitis, detay):
+def _turlar(kutular, seriler, baslangic, bitis, detay, ayar):
     kapilar = kapilari_getir()
     noktalar = ([(k["kapi_id"], k["enlem"], k["boylam"]) for k in kapilar]
                 + [(k["kutu_id"], k["enlem"], k["boylam"]) for k in kutular])
@@ -124,11 +124,11 @@ def _turlar(kutular, seriler, baslangic, bitis, detay):
     zaman_listeleri = {k: [z for z, _ in s] for k, s in seriler.items()}
     onbellek = {}
     liste = []
-    for an in tur_zamanlari(baslangic, bitis):
+    for an in tur_zamanlari(baslangic, bitis, ayar["tur_saatleri"]):
         tur_ani = _iso(an)
         toplanacak = [i for i in kutu_idx
                       if durum_hesapla(tur_oncesi_doluluk(seriler.get(ids[i], []), zaman_listeleri.get(ids[i], []),
-                                                          tur_ani)) == TOPLANMALI]
+                                                          tur_ani), ayar["esik"]) == TOPLANMALI]
         kayit = {"zaman": tur_ani, "bos_tur": not toplanacak, "toplanmali_kutular": [ids[i] for i in toplanacak],
                  "tum_kutular": {"toplam_sure_sn": a["toplam_sure_sn"], "toplam_mesafe_m": a["toplam_mesafe_m"]}}
         if toplanacak:
@@ -150,7 +150,8 @@ def _turlar(kutular, seriler, baslangic, bitis, detay):
     ort_mesafe = (round(sum(t["mesafe_verimliligi_yuzde"] for t in dolu) / len(dolu), 1) if dolu else None)
     uyarilar = [m["uyari"]] if m["uyari"] else []
     sonuc = {
-        "tur_saatleri": list(TOPLAMA_SAATLERI),
+        "tur_saatleri": ayar["tur_saatleri"],
+        "esik": ayar["esik"],
         "yontem": m["yontem"],
         "uyarilar": uyarilar,
         "planli_tur_sayisi": len(liste),
@@ -185,6 +186,7 @@ def rapor_hesapla(gun, detay=False):
     baslangic = bitis - timedelta(days=gun)
     bas = _iso(baslangic)
     kutular = kutulari_son_olcumle_getir()
+    ayar = ayarlari_getir()
 
     # Tur öncesi durum için dönemden bir gün öncesinin ölçümleri de alınır; sayımlar sadece dönem içinden.
     seriler = defaultdict(list)
@@ -212,6 +214,8 @@ def rapor_hesapla(gun, detay=False):
     return {
         "donem": {"gun": gun, "baslangic": bas, "bitis": _iso(bitis)},
         "not": "Sanal kutuların (gercek = 0) verileri simülasyondur.",
+        "ayarlar": {"esik": ayar["esik"], "tur_saatleri": ayar["tur_saatleri"],
+                    "not": "Güncel ayarlarla hesaplandı: eski turlar da bugünkü eşik ve tur saatlerine göre kurulur."},
         "olcumler": {"toplam": int(toplam["olcum_gercek"] + toplam["olcum_sanal"]),
                      "gercek": int(toplam["olcum_gercek"]), "sanal": int(toplam["olcum_sanal"])},
         "toplamalar": {"toplam": int(toplam["toplama_gercek"] + toplam["toplama_sanal"]),
@@ -227,7 +231,7 @@ def rapor_hesapla(gun, detay=False):
                       "Süre: kutuların gözlenen sürenin yüzde kaçında taşmış olduğu."),
         },
         "kutular": kutu_basina,
-        "turlar": _turlar(kutular, seriler, baslangic, bitis, detay),
+        "turlar": _turlar(kutular, seriler, baslangic, bitis, detay, ayar),
         "calisma_suresi": {
             "hedef_yuzde": CALISMA_HEDEFI,
             "api": api,
