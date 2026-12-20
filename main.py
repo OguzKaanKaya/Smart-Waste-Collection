@@ -68,7 +68,8 @@ def konum_uyarilarini_yaz():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     tablolari_olustur()
-    logger.info("API anahtarı: %s", anahtar_hazirla())
+    for ad, kaynak in anahtar_hazirla().items():
+        logger.info("API anahtarı (%s): %s", ad, kaynak)
     konum_uyarilarini_yaz()
     degisince(konum_uyarilarini_yaz)
     calisma.baslat()  # sistem çalışma süresi kaydı

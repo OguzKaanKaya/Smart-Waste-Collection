@@ -1,5 +1,5 @@
 venv/
 atik.db
 __pycache__/
-api_anahtari.txt
+api_anahtari*.txt
 yedek/

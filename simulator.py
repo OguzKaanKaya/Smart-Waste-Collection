@@ -13,7 +13,7 @@
 #                    bu yüzden analizi bozar: sonra "python simulator.py gecmis" ile sanal veri sıfırlanmalı
 #       --otomatik-tur acik|kapali  saatli turlar (varsayılan acik)
 #       --api URL    API adresi (varsayılan http://127.0.0.1:8000)
-#       --anahtar K  API anahtarı (varsayılan: ATIK_API_ANAHTARI ortam değişkeni, yoksa api_anahtari.txt)
+#       --anahtar K  API anahtarı (varsayılan: ESP32 anahtarı; ATIK_ESP32_ANAHTARI, yoksa api_anahtari_esp32.txt)
 #   Canlı mod çalışırken "t" + Enter: hemen elle toplama turu.
 #
 # Kurallar:
@@ -32,7 +32,7 @@ import urllib.request
 from datetime import datetime, timedelta
 
 from anahtar import anahtar_oku
-from ayarlar import API_ANAHTARI_BASLIGI, API_ANAHTARI_DOSYASI, ESIK, OLCUM_ARALIGI_SN, TASMA, TOPLAMA_SAATLERI
+from ayarlar import API_ANAHTARI_BASLIGI, API_ANAHTARLARI, ESIK, OLCUM_ARALIGI_SN, TASMA, TOPLAMA_SAATLERI
 from zaman import simdi as zaman_simdi
 from db import (
     kutu_ekle,
@@ -251,7 +251,7 @@ def canli(aralik, hiz, api, anahtar, otomatik_tur=True):
     # Dolumdaki saat/gün etkisi ve otomatik turlar (TOPLAMA_SAATLERI) bu saate göre işler.
     # Kayıt zamanını sunucu yazar; hiz > 1 sadece gösterim içindir ve analizi bozar.
     if not anahtar:
-        sys.exit(f"API anahtarı yok. --anahtar ile ver ya da API'yi bir kez başlat ({API_ANAHTARI_DOSYASI} oluşur).")
+        sys.exit(f"API anahtarı yok. --anahtar ile ver ya da API'yi bir kez başlat ({API_ANAHTARLARI['esp32'][1]} oluşur).")
     try:
         son = {k["kutu_id"]: k["doluluk"] for k in api_istek(api, "/kutular")}
         sanal_kutulari_api_ile_kaydet(api, anahtar, son)
@@ -322,7 +322,7 @@ def main():
                    help="Saatli toplama turları (varsayılan acik); kapali: tur sadece t + Enter ile")
     c.add_argument("--api", default=VARSAYILAN_API, help=f"API adresi (varsayılan {VARSAYILAN_API})")
     c.add_argument("--anahtar", default=None,
-                   help=f"API anahtarı (varsayılan: ortam değişkeni, yoksa {API_ANAHTARI_DOSYASI})")
+                   help=f"API anahtarı (varsayılan: ESP32 anahtarı, {API_ANAHTARLARI['esp32'][0]} ya da {API_ANAHTARLARI['esp32'][1]})")
     arguman = ayristirici.parse_args()
 
     if arguman.mod == "gecmis":
@@ -331,7 +331,7 @@ def main():
         aralik = arguman.aralik
         if aralik is None:
             aralik = GOSTERIM_ARALIGI_SN if arguman.hiz != 1 else OLCUM_ARALIGI_SN
-        anahtar = arguman.anahtar or anahtar_oku()
+        anahtar = arguman.anahtar or anahtar_oku("esp32")
         canli(aralik, arguman.hiz, arguman.api, anahtar, arguman.otomatik_tur == "acik")
 
 
