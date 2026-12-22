@@ -244,7 +244,7 @@ Yetki kontrolü gövde kontrolünden önce yapılır. Biçim hatası örneği:
 
 | Uç nokta | Aralık |
 |---|---|
-| `/kutular`, `/uyarilar` | 30 sn (ESP32 60 sn'de bir ölçüm gönderir). Canlı simülasyon açıkken 5 sn. |
+| `/kutular`, `/uyarilar` | 30 sn (ESP32 30 sn'de bir ölçüm gönderir). Canlı simülasyon açıkken 5 sn. |
 | `/toplamalar` | 30 sn (yönetici sayfası açıkken) |
 | `/simulator` | 5 sn (yönetici sayfası açıkken) |
 | `/rota` | Kullanıcı isteyince ya da en sık 60 sn'de bir. Hesaplaması 0,5–1 sn sürer. |

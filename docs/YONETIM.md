@@ -159,8 +159,8 @@ X-API-Key: ANAHTAR
 ```
 
 - Bağlantı yolu: ESP32 → Wi-Fi → telefonun hotspot'u → 4G/5G → bulut.
-- Bağlantı HTTPS (`WiFiClientSecure` + `HTTPClient`). Sertifika Let's Encrypt'ten. ESP32 koduna **ISRG Root X1** kök sertifikası gömülür (`setCACert`), 2035'e kadar geçerli.
-- `setInsecure()` (sertifika kontrolü yok) sadece ilk denemede kullanılır.
+- Bağlantı HTTPS (`WiFiClientSecure` + `HTTPClient`), sertifika her zaman doğrulanır (`setCACert`, `setInsecure()` kullanılmaz). Sertifika Let's Encrypt'ten. ESP32 koduna Let's Encrypt kökleri (ISRG Root X1, X2, Root YE, YR) gömülüdür: `esp32/atik_sensor/sertifika.h`.
+- ESP32 kodu, bağlantı şeması ve kurulum: [esp32/KURULUM.md](../esp32/KURULUM.md). ESP32 30 sn'de bir (demo modunda 5 sn'de bir) ölçüm gönderir.
 - Zamanı sunucu yazar, ESP32 zaman göndermez. Mesafe (cm) → yüzde dönüşümünü ESP32 yapar. Cevaplar: [WEB_MOBIL.md → POST /olcum](WEB_MOBIL.md#post-olcum).
 
 ### Railway CLI komutları (proje sahibi)

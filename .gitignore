@@ -3,3 +3,4 @@ atik.db
 __pycache__/
 api_anahtari*.txt
 yedek/
+esp32/**/gizli.h
