@@ -149,6 +149,25 @@ API: https://api-production-c832bc00.up.railway.app/olcum
 | `SENSÖR HATASI` | Hiç yankı yok: kablolar, VIN 5V, TRIG/ECHO pinleri, voltaj bölücü |
 | `[Wi-Fi] ... bağlanılamadı` | Ağ adı/şifre, 2,4 GHz, anten takılı mı |
 
+## Karşılaşılan sorunlar
+
+Kartla ilk testte (2026-12-23) çıkan sorunlar ve çözümleri:
+
+**Yükleme "Unable to verify flash chip connection" ile koptu.** Varsayılan yükleme hızında (921600) bağlantı kopuyordu, 115200 ile yüklendi (`COM5` yerine kendi portun):
+
+```
+arduino-cli compile --fqbn esp32:esp32:esp32 esp32/atik_sensor
+arduino-cli upload --fqbn esp32:esp32:esp32:UploadSpeed=115200 -p COM5 esp32/atik_sensor
+```
+
+Arduino IDE'de: Araçlar → Upload Speed → 115200.
+
+**MAC adresi `00:00:00:00:00:00` göründü.** Yükleme hızı düşürüldükten sonra düzeldi (115200 ile ilk yüklemede hâlâ sıfır görünüyordu). Wi-Fi sorunsuz bağlandı.
+
+**Wi-Fi bağlanmadı (iPhone hotspot).** iPhone'da şifresiz hotspot açılamıyor, WPA ayarı da ESP32 ile sorun çıkarabiliyor. Çözüm: Android telefondan **2,4 GHz, şifresiz** hotspot açıldı, `gizli.h`'de `WIFI_SIFRE` boş (`""`) bırakıldı. Ağ adında Türkçe karakter olmamalı.
+
+**"SENSÖR HATASI" (yankı yok).** Sensör yerde duruyordu (önü kapalı ya da boşluğa bakıyor). 20–30 cm uzaktaki düz bir yüzeye doğru tutulunca düzeldi. Kutuya takılıyken sorun olmaz, sensör dibe bakar.
+
 ## Boş kutuda kalibrasyon
 
 1. Sensörü kutuya son yerine tak, kutuyu **boşalt**.
