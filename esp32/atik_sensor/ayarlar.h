@@ -8,7 +8,7 @@
 
 // ---- Kutu ----
 #define KUTU_ID "kutu1"             // API'deki kutu kimliği (gerçek kutu)
-#define KUTU_DERINLIGI_CM 30.0f     // Sensörden boş kutunun dibine mesafe (boş kutuda kalibre et, KURULUM.md)
+#define KUTU_DERINLIGI_CM 21.0f     // Sensörden boş kutunun dibine mesafe (boş kutuda kalibre et, KURULUM.md)
 #define MIN_MESAFE_CM 3.0f          // Bundan yakın ölçümler %100 sayılır (HC-SR04 çok yakını ölçemez)
 
 // ---- Ölçüm ----

@@ -73,7 +73,7 @@ Sensör kapağın iç tarafına, kutunun ortasına, aşağı bakacak şekilde ta
 | Ayar | Varsayılan | Ne yapar |
 |---|---|---|
 | `KUTU_ID` | `"kutu1"` | API'deki kutu kimliği |
-| `KUTU_DERINLIGI_CM` | `30.0` | Sensörden boş kutunun dibine mesafe (kalibrasyon, aşağıda) |
+| `KUTU_DERINLIGI_CM` | `21.0` | Sensörden boş kutunun dibine mesafe (kalibrasyon, aşağıda) |
 | `MIN_MESAFE_CM` | `3.0` | Bundan yakın ölçümler %100 sayılır |
 | `DEMO_MODU` | `0` | `0`: 30 sn'de bir gönderim. `1`: 5 sn'de bir (sunum) |
 | `DEEP_SLEEP` | `0` | `1`: her ölçümden sonra kart uyur (pil tasarrufu). `0`: hep uyanık (demo, seri monitör) |
@@ -131,11 +131,11 @@ Yükleme sırasında `Connecting........_____` yazıp duruyorsa: kartın **BOOT*
 
 ```
 === P13 Atık Sensörü ===
-Kutu: kutu1 | Derinlik: 30 cm | Aralık: 30 sn (normal) | Deep sleep: kapalı
+Kutu: kutu1 | Derinlik: 21 cm | Aralık: 30 sn (normal) | Deep sleep: kapalı
 API: https://api-production-c832bc00.up.railway.app/olcum
 [Wi-Fi] "Hotspot" ağına bağlanılıyor...
 [Wi-Fi] Bağlandı: Hotspot, IP 172.20.10.3, sinyal -52 dBm
-[Ölçüm #1] Mesafe: 12.4 cm (5/5 okuma geçerli) -> Doluluk: %58.7
+[Ölçüm #1] Mesafe: 12.4 cm (5/5 okuma geçerli) -> Doluluk: %41.0
 [Gönderim] Başarılı: HTTP 201 (kaydedildi), 1840 ms
 ```
 
@@ -152,7 +152,7 @@ API: https://api-production-c832bc00.up.railway.app/olcum
 ## Boş kutuda kalibrasyon
 
 1. Sensörü kutuya son yerine tak, kutuyu **boşalt**.
-2. Seri monitörde birkaç ölçümün `Mesafe` değerine bak (ör. `29.2 cm`).
+2. Seri monitörde birkaç ölçümün `Mesafe` değerine bak (ör. `21.0 cm`).
 3. `ayarlar.h`'de `KUTU_DERINLIGI_CM`'yi bu değere ayarla, yeniden yükle. Boş kutu %0'a yakın görünmeli.
 4. Kutuya bilinen yükseklikte bir şey koyup (ör. yarısına kadar) doluluğun mantıklı çıktığına bak.
 
