@@ -28,7 +28,7 @@ API bulutta sürekli açık. Kurulum yapmadan doğrudan kullanabilirsin.
 | **Rota** | Haritada rota çizgisi, giriş-çıkış kapısı, durakların sırası, toplam süre ve mesafe, rota verimliliği (hedef ≥ %30). Toplanacak kutu yoksa `mesaj`. | `GET /rota` | Herkes |
 | **Kutu ayrıntısı** | Kutunun adı, türü, gerçek/sanal, son doluluk ve durumu, son toplama. Doluluk grafiği (geçmiş), saatlik örüntü. "Toplandı" düğmesi. | `GET /kutular` (seçilen kutu), `GET /kutular/{kutu_id}/gecmis`, `GET /analiz/saatlik?kutu_id=...`, `POST /kutular/{kutu_id}/toplandi` | Herkes; düğme: toplayıcı, yönetici |
 | **Analiz** | Atık oluşum örüntüsü: saatlik ve günlük ortalama doluluk ve dolum hızı (profil ve seri grafikleri), kutuların dolum hızı sıralaması. | `GET /analiz/saatlik`, `GET /analiz/gunluk`, `GET /analiz/dolum-hizi` | Herkes |
-| **Rapor** | Dönem raporu: ölçüm ve toplama sayıları (doğrulanma durumlarına göre), taşma oranı (hedef ≤ %5), tur başına ve ortalama rota verimliliği, toplam mesafe ve süre, sistem çalışma süresi (hedef ≥ %99). Hangi ayarlarla hesaplandığı. | `GET /rapor` | Herkes |
+| **Rapor** | Dönem raporu: ölçüm ve toplama sayıları (doğrulanma durumlarına göre), taşma oranı (hedef ≤ %5), tur başına ve ortalama rota verimliliği, toplam mesafe ve süre, çevresel ve ekonomik etki (üç senaryo: yakıt/enerji, CO₂e, TL, tasarruf), sistem çalışma süresi (hedef ≥ %99). Hangi ayarlarla hesaplandığı. | `GET /rapor` | Herkes |
 | **Yönetici: Kutular** | Pasifler dahil bütün kutular. Kutu ekleme, ad/tür/konum düzenleme (haritada nokta seçerek), pasif yapma, geri açma. Kapı konumları. | `GET /kutular?pasif=true`, `POST /kutular`, `PUT /kutular/{kutu_id}`, `DELETE /kutular/{kutu_id}`, `POST /kutular/{kutu_id}/aktif`, `GET /kapilar`, `PUT /kapilar/{kapi_id}` | Yönetici |
 | **Yönetici: Kullanıcılar** | Hesap listesi (rol, aktif/pasif). Hesap açma, rol değiştirme, pasif yapma / geri açma, şifre sıfırlama. | `GET /kullanicilar`, `POST /kullanicilar`, `PUT /kullanicilar/{kullanici_adi}` | Yönetici |
 | **Yönetici: Ayarlar** | Uyarı eşiği, tur saatleri, "toplandı" eşleşme penceresi; en son kimin ne zaman değiştirdiği. | `GET /ayarlar`, `PUT /ayarlar` | Yönetici (değiştirme); değerleri herkes okuyabilir |
@@ -876,7 +876,7 @@ Hata: `422` (`gun` 1–365 arası tam sayı değil).
 
 ### GET /rapor
 
-**Yetki:** herkes. Dönem raporu: ölçüm ve toplama sayıları, taşma oranı, tur başına rota verimliliği ve sistem çalışma süresi. Çevresel ve ekonomik hesap için rakamları sağlar. Sanal kutuların verileri simülasyondur. ~2 sn sürer.
+**Yetki:** herkes. Dönem raporu: ölçüm ve toplama sayıları, taşma oranı, tur başına rota verimliliği, çevresel ve ekonomik etki ve sistem çalışma süresi. Sanal kutuların verileri simülasyondur. ~2 sn sürer.
 
 | Ad | Zorunlu | Varsayılan | Değer |
 |---|---|---|---|
@@ -895,14 +895,46 @@ Hata: `422` (`gun` 1–365 arası tam sayı değil).
   - Her turda A (bütün kutular) ve B (sadece toplanmalı) `GET /rota` ile aynı yöntemle hesaplanır. Turlar sadece sensör ölçümlerinden kurulur.
   - Pasif kutu sadece pasif yapılmadan önceki turlarda sayılır. `kutular` listesinde pasifler de `aktif: false` ile durur.
   - Kutuların ve yolların **bugünkü** hâli kullanılır (geçmiş konumlar saklanmıyor).
-- **Toplamlar:** `optimize`: dolu turların rotalarının toplamı. `tum_kutular` ve `numara_sirasi`: her planlı turda araç bütün kutulara gitseydi. Bu rakamlardan yakıt, maliyet ve CO₂ hesaplanabilir.
+- **Toplamlar:** `optimize`: dolu turların rotalarının toplamı. `tum_kutular` ve `numara_sirasi`: her planlı turda araç bütün kutulara gitseydi. `cevre_ve_maliyet` bu km'lerden hesaplanır.
 - **Çalışma süresi** (hedef ≥ %99):
   - `api`: API açıkken dakikada bir "çalışıyorum" kaydı yazılır. Oran, açık kalınan sürenin döneme bölünmesidir (ilk kayıttan itibaren). API çökerse en fazla 1 dakika kayıp sayılır.
   - `veri_surekliligi`: gerçek kutularda 60 saniyelik dilimlerin yüzde kaçında ölçüm geldi (ilk ölçümden itibaren). Sensör, ağ ve API'yi birlikte ölçer.
 
+**Çevresel ve ekonomik etki (`cevre_ve_maliyet`):** Dönemin toplam km'si yakıta/enerjiye, CO₂e'ye ve TL'ye çevrilir. `senaryolar` içinde üç anahtar var:
+
+| Senaryo | Araç | Rota |
+|---|---|---|
+| `mevcut` | KUBA Pikap 200 MAX (benzinli) | Her planlı turda bütün kutular |
+| `akilli_rota` | KUBA Pikap 200 MAX (benzinli) | Sadece toplanmalı kutular, dolu turlar |
+| `onerilen` | KEYU KYHW04-1 (elektrikli) | Sadece toplanmalı kutular, dolu turlar |
+
+Her senaryonun alanları:
+
+| Alan | Birim | Anlamı |
+|---|---|---|
+| `arac`, `rota` | – | Araç adı; `tum_kutular` ya da `sadece_toplanmali` |
+| `km` | km | Dönemdeki toplam yol |
+| `yakit_l` | L | Benzin; sadece `mevcut` ve `akilli_rota`'da var |
+| `enerji_kwh` | kWh | Elektrik; sadece `onerilen`'de var (`yakit_l` yerine) |
+| `co2e_kg` | kg CO₂e | Emisyon |
+| `maliyet_tl` | TL | Sadece yakıt/enerji maliyeti |
+| `tasarruf.co2e_yuzde`, `tasarruf.maliyet_yuzde` | % | `mevcut`'a göre azalma. `mevcut`'ta `tasarruf` `null`; km 0 ise yüzdeler `null` |
+| `yillik` | aynı birimler | `km`, `yakit_l`/`enerji_kwh`, `co2e_kg`, `maliyet_tl`: dönem sonucu × 365 / `gun` |
+
+Bölümün diğer alanları: `varsayimlar` (her sabit için `ad`, `deger`, `birim`, `kaynak`), `notlar` (metin listesi; panelde sonuçların altında gösterilmeli) ve `uyarilar` (metin listesi, boş olabilir). Bir kutunun ölçümleri dönemi kapsamıyorsa ya da rota kuş uçuşu hesaplandıysa `uyarilar`'da yazar; doluysa sonuçların yanında gösterin, tasarruf yanlış çıkmış olabilir.
+
+```json
+"cevre_ve_maliyet":{"senaryolar":{
+  "mevcut":{"arac":"KUBA Pikap 200 MAX (benzinli)","rota":"tum_kutular","km":71.36,"yakit_l":2.497,"co2e_kg":5.744,"maliyet_tl":193.08,"tasarruf":null,"yillik":{"km":1860.33,"yakit_l":65.112,"co2e_kg":149.757,"maliyet_tl":5033.78}},
+  "akilli_rota":{"arac":"KUBA Pikap 200 MAX (benzinli)","rota":"sadece_toplanmali","km":35.54,"yakit_l":1.244,"co2e_kg":2.861,"maliyet_tl":96.18,"tasarruf":{"co2e_yuzde":50.2,"maliyet_yuzde":50.2},"yillik":{"km":926.68,"yakit_l":32.434,"co2e_kg":74.598,"maliyet_tl":2507.46}},
+  "onerilen":{"arac":"KEYU KYHW04-1 (elektrikli)","rota":"sadece_toplanmali","km":35.54,"enerji_kwh":5.971,"co2e_kg":2.854,"maliyet_tl":35.41,"tasarruf":{"co2e_yuzde":50.3,"maliyet_yuzde":81.7},"yillik":{"km":926.68,"enerji_kwh":155.683,"co2e_kg":74.416,"maliyet_tl":923.2}}},
+ "varsayimlar":[{"ad":"Benzin fiyatı (vergiler dahil)","deger":77.31,"birim":"TL/L","kaynak":"..."}],
+ "notlar":["..."],"uyarilar":[]}
+```
+
 **Örnek istek:** `GET https://api-production-c832bc00.up.railway.app/rapor?detay=true`
 
-**Örnek cevap (200):** 10 kutudan 2'si ve 28 turdan 2'si (biri boş tur) gösteriliyor.
+**Örnek cevap (200):** 10 kutudan 2'si ve 28 turdan 2'si (biri boş tur) gösteriliyor. `cevre_ve_maliyet` yukarıda ayrıca verildi.
 
 ```json
 {"donem":{"gun":14,"baslangic":"2026-11-22T23:42:04","bitis":"2026-12-06T23:42:04"},"not":"Sanal kutuların (gercek = 0) verileri simülasyondur.",

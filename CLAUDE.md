@@ -85,7 +85,7 @@ Veritabanı:
    - **7a – Konum yönetimi:** `kampus_siniri.geojson`, `POST /kutular`, `PUT /kutular/{id}`, `GET /kapilar`, `PUT /kapilar/{id}`, `GET /kampus-siniri`. Kutu sınır dışında veya yola 30 m'den uzaksa 422.
    - **7b – Yol ağı:** `kampus_yollari.geojson`'dan ağ (networkx), uçlar 3 m içinde bağlanır, süre/mesafe matrisi, yol çizgisi, kuş uçuşu yedeği, ulaşılamayan yol uyarısı.
    - **7c – Rota:** kapı + toplanmalı kutular, en yakın komşu + OR-Tools (süreye göre), iki kapıdan kısa olanı, verimlilik karşılaştırması (≥ %30 hedefi).
-8. **Rapor (`GET /rapor`):** ölçüm sayısı, toplanan kutu sayısı, rota mesafeleri, taşma oranı, sistem çalışma süresi. Çevresel/ekonomik hesabı diğer mühendisler yapacak, API rakam sağlayacak.
+8. **Rapor (`GET /rapor`):** ölçüm sayısı, toplanan kutu sayısı, rota mesafeleri, taşma oranı, sistem çalışma süresi, çevresel ve ekonomik etki (`cevre_ve_maliyet`).
 9. **Web/mobil hazırlığı:** CORS, ağdaki arkadaşlara erişim, `/docs` sayfasını paylaşma.
    - **9b – Bulut:** API'yi buluta taşıma (herkes aynı canlı veriyi her yerden görsün). Önce araştırma ve öneri, kurulum Oğuz'un onayıyla.
 10. **Prototiple bağlama:** HTTP veya MQTT (açık karar), o zamana kadar simülatör.
@@ -102,7 +102,7 @@ Ayrıntılar dokümanlarda ve commit mesajlarında: `README.md` (tanıtım, mima
 - **5:** `simulator.py`: 9 sanal kutu (`kutu2`–`kutu10`). `gecmis` modu 14 günlük veriyi DB'ye doğrudan yazar. `canli` modu `POST /olcum` ile gönderir (`--hiz` sadece gösterim için, sonra `gecmis` ile sıfırlanmalı; `t` + Enter ile elle tur).
 - **6:** `analiz.py`: geçmiş, saatlik/günlük profil ve seri, dolum hızı sıralaması.
 - **7:** `konum.py` (sınır, kutu/kapı konum kontrolü), `yol_agi.py` (networkx, süre/mesafe/çizgi matrisi, `GET /yol-agi`), `rota.py` (en yakın komşu + OR-Tools, iki kapı, verimlilik, `GET /rota`). OR-Tools gerçek veride Held-Karp ile aynı (kesin) sonucu buldu.
-- **8:** `rapor.py` (`GET /rapor`), `calisma.py` (çalışma süresi kaydı).
+- **8:** `rapor.py` (`GET /rapor`), `calisma.py` (çalışma süresi kaydı). Çevre ve maliyet aşağıda.
 - **9:** CORS (`CORS_IZINLI = ["*"]`), API anahtarları (`anahtar.py`, `ayarlar.API_ANAHTARLARI`): POST/PUT `X-API-Key` ister (401), GET açık. ESP32: `ATIK_ESP32_ANAHTARI` / `api_anahtari_esp32.txt`; uygulama: `ATIK_UYGULAMA_ANAHTARI` / `api_anahtari_uygulama.txt` (ortam değişkeni önce; git'te yok; eksik dosyayı API ilk açılışta oluşturur; eski `api_anahtari.txt` ESP32 dosyasına taşınır; her istekte yeniden okunur). Simülatör `--anahtar` verilmezse ESP32 anahtarını kullanır, 401'de durur. İki anahtar testleri (2026-12-20): ikisi de 201, yanlış 401, biri değişince diğeri çalışıyor, eski dosya taşınıyor, ortam değişkeni önceliği. README'ye Windows/Mac kurulum, ağdan erişim, telefon/Android emülatörü bölümü eklendi.
   - Testler (geçici kopyada, IP üzerinden): anahtarsız/yanlış/doğru, 4 yazma uç noktası, GET'ler açık, anahtar dosyası yokken 503, yeniden başlatmadan anahtar değişimi, ortam değişkeni önceliği, CORS preflight (`x-api-key` başlığı izinli) ve 401 cevabında CORS başlığı, `/docs`'ta Authorize, simülatör doğru/yanlış/eksik anahtar.
   - Oğuz telefondan test etti: güvenlik duvarı kuralından sonra `/docs` açılıyor. **Aşama 9 tamam.**
@@ -127,6 +127,16 @@ Ayrıntılar dokümanlarda ve commit mesajlarında: `README.md` (tanıtım, mima
 - HTTPS `setCACert`, `setInsecure` yok. Railway zinciri 2026-12'de değişti: `YE2 → Root YE → ISRG Root X2 → ISRG Root X1`; bu yüzden `sertifika.h`'de dört Let's Encrypt kökü (X1, X2, YE, YR) var.
 - Derleme: `arduino-cli` (winget `ArduinoSA.CLI`, `C:\Program Files\Arduino CLI`), çekirdek `esp32:esp32`, FQBN `esp32:esp32:esp32`. `arduino-cli compile --fqbn esp32:esp32:esp32 esp32/atik_sensor`, yükleme `upload -p COMx`. Yükleme Oğuz "kart takılı" deyince; canlı API'ye Claude test ölçümü göndermez, ilk gönderimi Oğuz yapar.
 - API uyumu: veri sürekliliği 60 sn dilim (`OLCUM_ARALIGI_SN = 60`, Oğuz 60'ta kalsın dedi), 30 sn gönderimle uyumlu. Kartla denerken bakılacak: kapak açıkken tek bir yanlış %100 ölçümü raporda taşma/toplama sayılabilir (şimdilik önlem yok).
+
+**Çevresel ve ekonomik etki (2026-12-24, commitlendi, HENÜZ YAYINDA DEĞİL; push ve deploy Oğuz'un onayıyla):**
+- `/rapor` → `cevre_ve_maliyet`: `mevcut` (KUBA + tüm kutular), `akilli_rota` (KUBA + sadece toplanmalı), `onerilen` (KEYU elektrikli + sadece toplanmalı). Km'ler `turlar.toplam`'dan, yeni rota hesabı yok. Sabitler ve kaynaklar `ayarlar.CEVRE_VARSAYIMLARI` (değerleri Oğuz verdi).
+- `uyarilar`: ölçümü dönemi kapsamayan kutu varsa yazar (bayat veride turlar boş sayılıp tasarruf şişiyor). `kutu1`'in 14 günlük verisi olmadığı sürece bu uyarı çıkar, normaldir.
+- Testler: `test_rapor.py` (repodaki ilk kalıcı testler), `python -m unittest`. Eski ve yeni `/rapor` aynı veriyle karşılaştırıldı, mevcut alanlar aynı.
+- Sonuç (bulut verisi, `gecmis` 2026-12-24'te yenilendi, 14 gün): 71,36 → 35,54 km. Tasarruf `akilli_rota` CO2e ve TL %50,2; `onerilen` CO2e %50,3, TL %81,7. Yıllık yakıt/enerji 5034 → 2507 → 923 TL.
+- Sunumda sorulabilir: KEYU, CO2e'yi KUBA'ya göre neredeyse hiç düşürmüyor (km başına ikisi de ~0,080 kg); CO2e kazancı rotadan, KEYU'nun farkı TL'den.
+
+**Sunum öncesi yapılacaklar** (tam liste `docs/YONETIM.md`'de):
+- **27 Aralık 2026:** bulutta `kutu1` test verisi temizlenecek ve aynı seferde `gecmis` bir kez daha çalıştırılacak. `gecmis` gerçek kutuya (`gercek = 1`) dokunmaz (koddan ve bulutta doğrulandı), yani `kutu1` temizliği ayrı bir iştir. Sonra `/rapor` kontrol edilip rapordaki/sunumdaki rakamlar güncellenecek.
 
 **9b tamamlandı (Railway Hobby).** **Aşama 9c tamamlandı (2026-12-20)**: giriş, roller, ayarlar, kutu düzenleme/pasif, toplandı, simülatör yönetimi; adımlar 0–5 hepsi yayında ve bulutta test edildi. **Aşama 10 tamamlandı (2026-12-23)**: ESP32 kartla test edildi, kutu derinliği 21 cm (yukarıda). **Sıradaki iş: Aşama 11** (test ve dokümantasyon). **Sunum: 28 Aralık 2026.**
 - 9c-1 (ayarlar): `ayar` tablosu, `GET /ayarlar` (açık), `PUT /ayarlar` (geçici olarak `X-API-Key`; 2. adımda yönetici). durum/rota/rapor/simülatör ayarları DB'den okur, CLI `canli` her adımda `GET /ayarlar`. Testler: 11 doğrulama hatası 422, anahtarsız 401, eşik 30 → uyarı 1→7 ve rota 7 durak, tur saatleri [8,12,16] → rapor 28→42 tur, gecmis DB ayarıyla (tur 10, eşik 60) toplamalar 10:10'da. Yayından önce bulut yedeği `yedek/bulut-9c-oncesi.db` (yerelde, git'te yok).

@@ -1,4 +1,4 @@
-# Rapor (Aşama 8): GET /rapor. Çevresel/ekonomik hesabı diğer mühendisler yapacak; API rakamları sağlar.
+# Rapor (Aşama 8): GET /rapor.
 #
 # Ölçüm sayısı: dönemdeki ölçümler (toplam, gerçek, sanal, kutu başına).
 # Toplama: art arda iki ölçüm arasında en az TOPLAMA_DUSUSU puan düşüş.
@@ -16,6 +16,8 @@
 #   - Kutuların ve yolların BUGÜNKÜ hâli kullanılır (geçmiş konumlar saklanmıyor).
 # Çalışma süresi (hedef ≥ CALISMA_HEDEFI): API çalışma kaydı (calisma.py) ve gerçek kutuların veri sürekliliği
 #   (OLCUM_ARALIGI_SN'lik dilimlerin yüzde kaçında en az bir ölçüm var; ilk ölçümden itibaren).
+# Çevre ve maliyet: turlar.toplam'daki km'ler yakıta/enerjiye, CO2e'ye ve TL'ye çevrilir (yeni rota hesabı yok).
+#   Sabitler ve kaynakları: ayarlar.CEVRE_VARSAYIMLARI.
 
 import bisect
 import math
@@ -24,6 +26,7 @@ from datetime import datetime, time, timedelta
 
 from analiz import MAKS_OLCUM_ARALIGI
 from ayarlar import (
+    CEVRE_VARSAYIMLARI,
     CALISMA_HEDEFI,
     OLCUM_ARALIGI_SN,
     RAPOR_ARAMA_SURESI_SN,
@@ -213,6 +216,75 @@ def _pasife_kadar(bitis, kutu):
     return min(bitis, datetime.fromisoformat(kutu["pasif_zamani"]))
 
 
+YIL_GUN = 365
+KAPSAM_TOLERANSI = timedelta(days=1)
+
+CEVRE_NOTLARI = [
+    "KUBA yakıt tüketimi yaklaşık değerdir: resmî değer yok, benzer 150 cc araçların üretici değeri kullanıldı.",
+    "Elektrik fiyatı vergiler hariç, benzin fiyatı vergiler dahildir.",
+    "KEYU enerji tüketimi üst sınırdır (menzil '60 km'den fazla').",
+    "KEYU tüketimi batarya kapasitesinden hesaplandı, şarj kaybı hariçtir; şebekeden çekilen enerji daha yüksek olabilir.",
+    "Kampüs dışı (aktarma noktasına gidiş) dahil değildir.",
+    "Sadece yakıt/enerji hesaplanır; araç alımı, bakım ve işçilik hariçtir.",
+    "Buradaki tasarruf dönemin toplam km'sinden hesaplanır ve boş turlarda hiç yola çıkmamayı da sayar. "
+    "turlar'daki ortalama verimlilik ise sadece dolu turların ortalamasıdır; bu yüzden iki yüzde farklıdır.",
+    f"Yıllık değerler dönem sonucunun {YIL_GUN} güne oranlanmasıdır; tatil ve mevsim farkı hesaba katılmaz.",
+]
+
+
+def cevre_ve_maliyet(tum_km, optimize_km, gun, uyarilar=()):
+    # Saf hesap (veritabanı yok). tum_km: her planlı turda bütün kutular; optimize_km: bizim rota, dolu turlar.
+    v = {k: s["deger"] for k, s in CEVRE_VARSAYIMLARI.items()}
+    kuba = ("KUBA Pikap 200 MAX (benzinli)", "yakit_l", v["kuba_tuketim"], v["benzin_co2e"], v["benzin_fiyati"])
+    keyu = ("KEYU KYHW04-1 (elektrikli)", "enerji_kwh", v["keyu_tuketim"], v["elektrik_co2e"], v["elektrik_fiyati"])
+
+    def degerler(arac, km):
+        _, alan, tuketim, co2e, fiyat = arac
+        miktar = km * tuketim / 100
+        return {"km": km, alan: miktar, "co2e_kg": miktar * co2e, "maliyet_tl": miktar * fiyat}
+
+    def yuvarlanmis(d, carpan=1):
+        return {k: round(x * carpan, 2 if k in ("km", "maliyet_tl") else 3) for k, x in d.items()}
+
+    mevcut = degerler(kuba, tum_km)
+    senaryolar = {}
+    for ad, arac, rota, km in (("mevcut", kuba, "tum_kutular", tum_km),
+                               ("akilli_rota", kuba, "sadece_toplanmali", optimize_km),
+                               ("onerilen", keyu, "sadece_toplanmali", optimize_km)):
+        d = degerler(arac, km)
+        senaryolar[ad] = {
+            "arac": arac[0], "rota": rota, **yuvarlanmis(d),
+            "tasarruf": None if ad == "mevcut" else {
+                "co2e_yuzde": yuzde(mevcut["co2e_kg"], d["co2e_kg"]),
+                "maliyet_yuzde": yuzde(mevcut["maliyet_tl"], d["maliyet_tl"])},
+            "yillik": yuvarlanmis(d, YIL_GUN / gun),
+        }
+    return {"senaryolar": senaryolar, "varsayimlar": [dict(s) for s in CEVRE_VARSAYIMLARI.values()],
+            "notlar": list(CEVRE_NOTLARI), "uyarilar": list(uyarilar)}
+
+
+def kapsam_uyarilari(kutular, donem, baslangic, bitis):
+    # Ölçümü dönemi kapsamayan kutu, eksik günlerde yanlışlıkla "toplanmalı değil" (ya da hep aynı) görünür ve
+    # tasarruf yanlış çıkar. Pasif kutu pasif yapıldığı ana kadar beklenir.
+    olcumsuz, gec_baslayan, erken_biten = [], [], []
+    for k in kutular:
+        son_an = _pasife_kadar(bitis, k)
+        if son_an <= baslangic:
+            continue
+        seri = donem.get(k["kutu_id"])
+        if not seri:
+            olcumsuz.append(k["kutu_id"])
+            continue
+        if datetime.fromisoformat(seri[0][0]) - baslangic > KAPSAM_TOLERANSI:
+            gec_baslayan.append(k["kutu_id"])
+        if son_an - datetime.fromisoformat(seri[-1][0]) > KAPSAM_TOLERANSI:
+            erken_biten.append(k["kutu_id"])
+    return [f"Ölçümler dönemi kapsamıyor, tasarruf yanlış (büyük olasılıkla yüksek) çıkabilir. {aciklama}: {', '.join(k)}."
+            for aciklama, k in (("Dönemde hiç ölçümü olmayan kutular", olcumsuz),
+                                ("Ölçümü dönem başından 1 günden fazla sonra başlayan kutular", gec_baslayan),
+                                ("Son ölçümü 1 günden eski kutular", erken_biten)) if k]
+
+
 def rapor_hesapla(gun, detay=False):
     bitis = simdi().replace(microsecond=0)
     baslangic = bitis - timedelta(days=gun)
@@ -254,6 +326,7 @@ def rapor_hesapla(gun, detay=False):
 
     kutu_gun_orani = _oran(toplam["tasan_kutu_gun"], toplam["kutu_gun"])
     api = calisma_orani(baslangic, bitis)
+    turlar = _turlar(kutular, seriler, baslangic, bitis, detay, ayar)
     return {
         "donem": {"gun": gun, "baslangic": bas, "bitis": _iso(bitis)},
         "not": "Sanal kutuların (gercek = 0) verileri simülasyondur.",
@@ -278,7 +351,10 @@ def rapor_hesapla(gun, detay=False):
                       "Süre: kutuların gözlenen sürenin yüzde kaçında taşmış olduğu."),
         },
         "kutular": kutu_basina,
-        "turlar": _turlar(kutular, seriler, baslangic, bitis, detay, ayar),
+        "turlar": turlar,
+        "cevre_ve_maliyet": cevre_ve_maliyet(
+            turlar["toplam"]["tum_kutular"]["mesafe_m"] / 1000, turlar["toplam"]["optimize"]["mesafe_m"] / 1000, gun,
+            turlar["uyarilar"] + kapsam_uyarilari(kutular, donem, baslangic, bitis)),
         "calisma_suresi": {
             "hedef_yuzde": CALISMA_HEDEFI,
             "api": api,

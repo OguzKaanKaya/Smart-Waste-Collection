@@ -67,6 +67,43 @@ RAPOR_ARAMA_SURESI_SN = 0.05
 TASMA_HEDEFI = 5
 CALISMA_HEDEFI = 99
 
+# Çevresel ve ekonomik etki (rapor.py, "cevre_ve_maliyet"). Fiyat ya da araç değişirse sadece burası güncellenir;
+# değer, birim ve kaynak raporun "varsayimlar" listesinde aynen yayınlanır.
+CEVRE_VARSAYIMLARI = {
+    # KUBA Pikap 200 MAX (benzinli triportör, kampüsteki mevcut araç). YAKLAŞIK: KUBA'nın resmî değeri yok;
+    # benzer 150 cc benzinli kargo triportörlerin üretici değeri 3,2–3,5 L/100 km. Erişim: Aralık 2026.
+    "kuba_tuketim": {
+        "ad": "KUBA Pikap 200 MAX yakıt tüketimi (yaklaşık)", "deger": 3.5, "birim": "L/100 km",
+        "kaynak": "Benzer 150 cc benzinli kargo triportörün üretici değeri (3,2–3,5 L/100 km): "
+                  "https://protruecn.en.made-in-china.com/product/FSsxgBNdewVP/China-150cc-Gasoline-Cargo-Tricycle-with-EEC.html"},
+    # IPCC 2006 varsayılan değeri, motor benzini.
+    "benzin_co2e": {
+        "ad": "Benzin emisyon faktörü", "deger": 2.30, "birim": "kg CO2e/L",
+        "kaynak": "IPCC 2006 varsayılan değeri (motor benzini): "
+                  "https://greencalculus.com/data/ipcc-fuel-combustion-factors/"},
+    # 24 Aralık 2026, İstanbul Avrupa yakası, vergiler dahil.
+    "benzin_fiyati": {
+        "ad": "Benzin fiyatı (vergiler dahil)", "deger": 77.31, "birim": "TL/L",
+        "kaynak": "İstanbul Avrupa yakası, 24 Aralık 2026: https://fiyatinedir.net/akaryakit-zam-24-aralik-2026/"},
+    # KEYU KYHW04-1 (elektrikli çöp aracı). Hesap: 72 V × 140 Ah ≈ 10,08 kWh batarya / 60 km menzil. Üretici
+    # "60 km'den fazla" dediği için üst sınır; şarj kaybı hariç. Erişim: Aralık 2026.
+    "keyu_tuketim": {
+        "ad": "KEYU KYHW04-1 enerji tüketimi (üst sınır, şarj kaybı hariç)", "deger": 16.8, "birim": "kWh/100 km",
+        "kaynak": "Hesap: 72 V × 140 Ah ≈ 10,08 kWh batarya, menzil 60 km'den fazla: "
+                  "https://keyumotor.en.made-in-china.com/product/AGORBiYbYacl/China-Keyu-Chinese-Manufacturer-Side-Loading-Garbage-Truck-Tricycle-Electric-Garbage-Truck.html "
+                  "ve https://keyumotor.com/products_18/189.html"},
+    # 2022 verisi, dağıtım hattından bağlı tüketim noktası.
+    "elektrik_co2e": {
+        "ad": "Şebeke elektriği emisyon faktörü", "deger": 0.478, "birim": "kg CO2e/kWh",
+        "kaynak": "Enerji ve Tabii Kaynaklar Bakanlığı, 2022 Üretim/Tüketim Emisyon Faktörleri "
+                  "(dağıtım hattından bağlı tüketim noktası)"},
+    # EPDK 4 Nisan 2026 tarifesi, ticarethane (Kamu ve Özel Hizmetler), AG tek zamanlı, vergiler HARİÇ.
+    "elektrik_fiyati": {
+        "ad": "Elektrik fiyatı (vergiler hariç)", "deger": 5.93, "birim": "TL/kWh",
+        "kaynak": "EPDK 4 Nisan 2026 tarifesi, ticarethane (Kamu ve Özel Hizmetler), AG tek zamanlı: "
+                  "https://gesatlasi.com.tr/veri/elektrik-tarifeleri/2026"},
+}
+
 # API açıkken bu aralıkla (saniye) "çalışıyorum" kaydı güncellenir (sistem çalışma süresi için).
 CALISMA_KAYIT_ARALIGI_SN = 60
 
